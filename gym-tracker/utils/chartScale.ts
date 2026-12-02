@@ -42,3 +42,22 @@ export function niceAxisRange(values: number[], sections = 4): { offset: number;
   }
   return { offset, span: step * sections };
 }
+
+/**
+ * Point spacing and end padding for a scrolling gifted-charts LineChart that
+ * opens scrolled to the newest point (`scrollToEnd`). Each x-axis label sits
+ * in a box one `spacing` wide, centred on its point. With a fixed spacing the
+ * window's left edge could fall mid-label and clip it ("ct 26"). The spacing
+ * is nudged (from `target`) so the window holds a whole number of label boxes
+ * plus a half, which puts its left edge between two labels with no extra
+ * empty room on the right.
+ *
+ * `visibleWidth` is the chart's `width` prop plus the extra room the chart
+ * adds for data points (their radius).
+ */
+export function alignedChartSpacing(visibleWidth: number, target = 60): { spacing: number; endSpacing: number } {
+  if (!(visibleWidth > 0) || !(target > 0)) return { spacing: target > 0 ? target : 60, endSpacing: 0 };
+  const k = Math.max(1, Math.round(visibleWidth / target + 0.5));
+  const spacing = visibleWidth / (k - 0.5);
+  return { spacing, endSpacing: 0 };
+}

@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import { useLocalSearchParams, useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { LineChart } from "react-native-gifted-charts";
-import { niceAxisRange } from "@/utils/chartScale";
+import { alignedChartSpacing, niceAxisRange } from "@/utils/chartScale";
 import { db } from "@/backend/db";
 import { useTheme } from "@/theme/ThemeContext";
 import { useHeaderTop } from "@/utils/useHeaderTop";
@@ -55,6 +55,7 @@ function displayName(exerciseId: string | undefined, exerciseName: string | unde
 }
 
 const Y_LABEL_WIDTH = 38;
+const CHART_POINT_RADIUS = 5;
 
 export default function ExerciseDetailScreen() {
   const headerTop = useHeaderTop();
@@ -69,6 +70,8 @@ export default function ExerciseDetailScreen() {
   // Long histories scroll sideways; open on the newest sessions (like
   // Strong) instead of the oldest.
   const [chartBoxWidth, setChartBoxWidth] = useState(320);
+  const chartWidth = Math.max(200, chartBoxWidth - Y_LABEL_WIDTH - 10);
+  const chartSpacing = alignedChartSpacing(chartWidth + CHART_POINT_RADIUS);
 
   useEffect(() => {
     let cancelled = false;
@@ -240,14 +243,16 @@ export default function ExerciseDetailScreen() {
                   <LineChart
                     key={metric}
                     data={chartData}
-                    width={Math.max(200, chartBoxWidth - Y_LABEL_WIDTH - 10)}
+                    width={chartWidth}
                     yAxisLabelWidth={Y_LABEL_WIDTH}
                     scrollToEnd
-                    endSpacing={0}
+                    // Spacing is fitted to the width so the window opens
+                    // with its left edge between two dates, not mid-label.
+                    endSpacing={chartSpacing.endSpacing}
                     height={180}
                     color={colors.primary}
                     dataPointsColor={colors.primary}
-                    dataPointsRadius={5}
+                    dataPointsRadius={CHART_POINT_RADIUS}
                     thickness={2.5}
                     startFillColor={colors.primary}
                     startOpacity={0.25}
@@ -268,7 +273,7 @@ export default function ExerciseDetailScreen() {
                     noOfSections={4}
                     rulesColor={colors.border}
                     rulesType="dashed"
-                    spacing={60}
+                    spacing={chartSpacing.spacing}
                     initialSpacing={20}
                   />
                 </View>

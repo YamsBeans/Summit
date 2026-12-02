@@ -49,3 +49,29 @@ describe("niceAxisRange", () => {
     }
   });
 });
+
+import { alignedChartSpacing } from "@/utils/chartScale";
+
+describe("alignedChartSpacing", () => {
+  it("puts the scrolled-to-end window's left edge between labels", () => {
+    // Geometry measured on web: label boxes start at
+    // initialSpacing - spacing/2 + k*spacing; the scroll offset when
+    // scrolled to the end is initialSpacing + n*spacing + end - visible.
+    for (const visible of [200, 247, 281, 286, 300, 333, 371]) {
+      for (const n of [3, 8, 11, 25]) {
+        const initial = 20;
+        const { spacing, endSpacing } = alignedChartSpacing(visible);
+        const scrollLeft = initial + n * spacing + endSpacing - visible;
+        const off = (((scrollLeft - (initial - spacing / 2)) % spacing) + spacing) % spacing;
+        expect(Math.min(off, spacing - off)).toBeLessThan(1e-6);
+        expect(spacing).toBeGreaterThan(40);
+        expect(spacing).toBeLessThan(90);
+      }
+    }
+  });
+
+  it("falls back to the target spacing for nonsense input", () => {
+    expect(alignedChartSpacing(NaN)).toEqual({ spacing: 60, endSpacing: 0 });
+    expect(alignedChartSpacing(0, 50)).toEqual({ spacing: 50, endSpacing: 0 });
+  });
+});
