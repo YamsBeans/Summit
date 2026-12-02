@@ -28,9 +28,9 @@ describe("progressPoints", () => {
     expect(pts[1].set).toEqual({ weight: 170, reps: 10 });
   });
 
-  it("volume: weight × reps, with working set and rep counts", () => {
+  it("volume: weight × reps, with set and rep counts over the same sets", () => {
     const pts = progressPoints(history, "volume");
-    expect(pts[0]).toMatchObject({ value: 950 + 925 + 1110 + 1240, sets: 3, reps: 19, set: null });
+    expect(pts[0]).toMatchObject({ value: 950 + 925 + 1110 + 1240, sets: 4, reps: 29, set: null });
     expect(pts).toHaveLength(2);
   });
 

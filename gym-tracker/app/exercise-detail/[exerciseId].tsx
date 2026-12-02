@@ -130,7 +130,9 @@ export default function ExerciseDetailScreen() {
   // The point the readout above the chart describes: the tapped one, or the
   // newest (like Strong's chart, which opens on your latest session).
   const [focused, setFocused] = useState<number | null>(null);
-  useEffect(() => { setFocused(null); }, [metric, history]);
+  // Reset on a new history; the metric tabs reset it when tapped, so the
+  // first render of a new metric never shows the old metric's point.
+  useEffect(() => { setFocused(null); }, [history]);
   const readoutIndex = focused != null && focused < points.length ? focused : points.length - 1;
 
   const repRecords = useMemo(() => buildRepRecords(history), [history]);
@@ -220,7 +222,7 @@ export default function ExerciseDetailScreen() {
                   {([["weight", "Weight"], ["e1rm", "Est. 1RM"], ["volume", "Volume"]] as const).map(([key, label]) => (
                     <Pressable
                       key={key}
-                      onPress={() => setMetric(key)}
+                      onPress={() => { setFocused(null); setMetric(key); }}
                       style={{
                         paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6,
                         backgroundColor: metric === key ? colors.primary : "transparent",

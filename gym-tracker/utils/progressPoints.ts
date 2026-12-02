@@ -11,7 +11,7 @@ export type ProgressPoint = {
   value: number;
   /** The set behind a Weight or Est. 1RM point (stored weight). */
   set: { weight: number; reps: number | null } | null;
-  /** Working sets and reps behind a Volume point. */
+  /** Sets and reps behind a Volume point (all sets, like the volume). */
   sets: number;
   reps: number;
 };
@@ -51,8 +51,9 @@ export function progressPoints(history: { session_date: string; sets: PSet[] }[]
       date: h.session_date.slice(0, 10),
       value,
       set,
-      sets: working.length,
-      reps: working.reduce((n, s) => n + (s.reps ?? 0), 0),
+      // Counted over the same sets as the volume, warm-ups included.
+      sets: h.sets.length,
+      reps: h.sets.reduce((n, s) => n + (s.reps ?? 0), 0),
     });
   }
   return out;

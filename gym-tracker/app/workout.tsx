@@ -95,7 +95,9 @@ export default function WorkoutScreen() {
   }, []);
   const flushDraftsRef = useRef<(exId?: number) => Promise<void>>(async () => {});
 
-  const finishingRef = useRef(false);
+  // When Finish started (0 = not finishing), and whether to show "Saving…".
+  const finishingRef = useRef(0);
+  const [finishing, setFinishing] = useState(false);
 
   const handleMinimize = useCallback(() => {
     if (!session) return;
@@ -110,7 +112,8 @@ export default function WorkoutScreen() {
     const unsub = navigation.addListener("beforeRemove" as any, (e: any) => {
       // Finish is saving: leaving now lost the Workout Complete screen (or
       // minimized a workout that was about to end). Stay until it's shown.
-      if (finishingRef.current) { e.preventDefault(); return; }
+      // Capped at 15 s so a stalled connection can't trap you here.
+      if (finishingRef.current && Date.now() - finishingRef.current < 15_000) { e.preventDefault(); return; }
       if (!session || session.end_time) return;
       // Let our own router.back() (from handleMinimize) pass through
       if (isMinimizingRef.current) {
@@ -571,11 +574,13 @@ export default function WorkoutScreen() {
     if (!session) return;
     setFinishPrompt(null);
     setError(null);
-    finishingRef.current = true;
+    finishingRef.current = Date.now();
+    setFinishing(true);
     try {
       await finishAndSummarize(session);
     } finally {
-      finishingRef.current = false;
+      finishingRef.current = 0;
+      setFinishing(false);
     }
   }, 1000);
 
@@ -987,8 +992,15 @@ export default function WorkoutScreen() {
           {session.session_name}
         </Text>
         <View style={styles.headerRight}>
-          <Pressable style={[styles.finishPill, { backgroundColor: colors.primary }]} onPress={requestFinish} accessibilityRole="button" accessibilityLabel="Finish workout">
-            <Text style={styles.finishPillText}>Finish</Text>
+          <Pressable
+            style={[styles.finishPill, { backgroundColor: colors.primary }, finishing && { opacity: 0.7 }]}
+            onPress={requestFinish}
+            disabled={finishing}
+            accessibilityRole="button"
+            accessibilityLabel={finishing ? "Saving workout" : "Finish workout"}
+            accessibilityState={{ disabled: finishing, busy: finishing }}
+          >
+            <Text style={styles.finishPillText}>{finishing ? "Saving…" : "Finish"}</Text>
           </Pressable>
         </View>
       </View>
