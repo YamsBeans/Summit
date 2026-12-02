@@ -23,7 +23,7 @@ function RootNav() {
   const { colors } = useTheme();
   const userId = session?.user?.id ?? null;
   const { isSyncing, lastSyncedCount } = useSyncManager(userId);
-  const { activeWorkout, minimizeWorkout, clearActiveWorkout } = useActiveWorkout();
+  const { activeWorkout, restoreWorkout, clearActiveWorkout } = useActiveWorkout();
 
   // Signing out must not hand the next user the previous one's workout bar,
   // rest timer or "rest over" notification.
@@ -46,7 +46,8 @@ function RootNav() {
     db.getActiveSession(userId).then(({ data }: any) => {
       if (cancelled || !data || data.end_time) return;
       const ts = new Date(`${data.session_date}T${data.start_time}`).getTime();
-      minimizeWorkout(data.session_id, data.session_name, Number.isFinite(ts) ? ts : Date.now());
+      // Don't replace a workout opened while this lookup was in flight.
+      restoreWorkout(data.session_id, data.session_name, Number.isFinite(ts) ? ts : Date.now());
     }).catch(() => {});
     return () => { cancelled = true; };
     // Only on sign-in / app start — not every time a workout is cleared.

@@ -95,6 +95,8 @@ export default function WorkoutScreen() {
   }, []);
   const flushDraftsRef = useRef<(exId?: number) => Promise<void>>(async () => {});
 
+  const finishingRef = useRef(false);
+
   const handleMinimize = useCallback(() => {
     if (!session) return;
     flushDraftsRef.current();
@@ -106,6 +108,9 @@ export default function WorkoutScreen() {
   // Intercept back swipe — minimize instead of popping
   useEffect(() => {
     const unsub = navigation.addListener("beforeRemove" as any, (e: any) => {
+      // Finish is saving: leaving now lost the Workout Complete screen (or
+      // minimized a workout that was about to end). Stay until it's shown.
+      if (finishingRef.current) { e.preventDefault(); return; }
       if (!session || session.end_time) return;
       // Let our own router.back() (from handleMinimize) pass through
       if (isMinimizingRef.current) {
@@ -566,6 +571,15 @@ export default function WorkoutScreen() {
     if (!session) return;
     setFinishPrompt(null);
     setError(null);
+    finishingRef.current = true;
+    try {
+      await finishAndSummarize(session);
+    } finally {
+      finishingRef.current = false;
+    }
+  }, 1000);
+
+  const finishAndSummarize = async (session: any) => {
     await flushDrafts();
     // The flush just saved any value still being typed; score that, not
     // the render's copy from before it (a 100 → 120 edit missed its PR).
@@ -658,7 +672,7 @@ export default function WorkoutScreen() {
     // still fading out, and the summary is the only way off this screen.
     if (Platform.OS === "ios") await new Promise((r) => setTimeout(r, 400));
     setSummary({ ...buildWorkoutSummary(exercises, finalSets, summaryPRs, durationSeconds, lastTimeForSummary(prevInstances)), workoutNumber });
-  }, 1000);
+  };
 
   const handleSummaryAddPhoto = useCallback(() => {
     setSummary(null);
