@@ -320,7 +320,8 @@ export default function WorkoutScreen() {
         // Finished elsewhere (another device): don't keep offering Resume.
         clearActiveWorkoutIf(sessionResult.data.session_id);
       }
-    } else if (sessionIsGone(sessionId, sessionResult.error)) {
+    } else if (userResult.data?.user && sessionIsGone(sessionId, sessionResult.error)) {
+      // (Signed in: with no user, row-level security hides rows that exist.)
       // Discarded elsewhere. Without this the Resume bar stayed, and every
       // Start button led back to this dead workout until a restart.
       clearActiveWorkoutIf(sessionId);
