@@ -15,6 +15,7 @@ import { buildRepRecords } from "@/utils/repRecords";
 import { workingSetNumber } from "@/utils/setNumbers";
 import exercisesData from "@/assets/data/exercises.json";
 import { mergeSameSession } from "@/utils/exerciseHistory";
+import { progressPoints, type ProgressMetric, type ProgressPoint } from "@/utils/progressPoints";
 
 type HistorySet = {
   weight: number | null; reps: number | null; completed: boolean; is_warmup?: boolean | null;
@@ -116,22 +117,21 @@ export default function ExerciseDetailScreen() {
     };
   }, [history, pr]);
 
-  const chartData = useMemo(() => {
-    return history
-      .map((h) => {
-        const raw = metric === "weight" ? maxWeight(h.sets)
-          : metric === "volume" ? sessionVolume(h.sets)
-          : bestOneRepMax(h.sets);
-        if (!raw) return null;
-        const v = toDisplay(raw) ?? raw;
-        return {
-          value: v,
-          label: parseLocalDate(h.session_date).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-          dataPointText: metric === "volume" ? formatVolume(v) : String(Math.round(v)),
-        };
-      })
-      .filter(Boolean) as { value: number; label: string; dataPointText: string }[];
-  }, [history, metric, toDisplay]);
+  const points = useMemo(() => progressPoints(history, metric), [history, metric]);
+  const chartData = useMemo(() => points.map((p) => {
+    const v = toDisplay(p.value) ?? p.value;
+    return {
+      value: v,
+      label: parseLocalDate(p.date).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      dataPointText: metric === "volume" ? formatVolume(v) : String(Math.round(v)),
+    };
+  }), [points, metric, toDisplay]);
+
+  // The point the readout above the chart describes: the tapped one, or the
+  // newest (like Strong's chart, which opens on your latest session).
+  const [focused, setFocused] = useState<number | null>(null);
+  useEffect(() => { setFocused(null); }, [metric, history]);
+  const readoutIndex = focused != null && focused < points.length ? focused : points.length - 1;
 
   const repRecords = useMemo(() => buildRepRecords(history), [history]);
 
@@ -236,6 +236,14 @@ export default function ExerciseDetailScreen() {
                 </View>
               </View>
               {chartData.length >= 2 ? (
+                <ChartReadout
+                  point={points[readoutIndex]}
+                  previous={readoutIndex > 0 ? points[readoutIndex - 1] : undefined}
+                  metric={metric}
+                  isLatest={readoutIndex === points.length - 1}
+                />
+              ) : null}
+              {chartData.length >= 2 ? (
                 // The chart scrolls itself, so the y-axis stays put. It was
                 // inside a horizontal ScrollView that opened scrolled to the
                 // newest session, which pushed the axis labels off screen.
@@ -274,6 +282,16 @@ export default function ExerciseDetailScreen() {
                     rulesColor={colors.border}
                     rulesType="dashed"
                     spacing={chartSpacing.spacing}
+                    // Tap a point to see that workout above the chart.
+                    focusEnabled
+                    onFocus={(_item: unknown, index: number) => setFocused(index)}
+                    showStripOnFocus
+                    stripColor={colors.primary}
+                    stripOpacity={0.35}
+                    stripWidth={1}
+                    focusedDataPointColor={colors.primary}
+                    focusedDataPointRadius={7}
+                    unFocusOnPressOut={false}
                     initialSpacing={20}
                   />
                 </View>
@@ -408,6 +426,73 @@ function StatTile({ value, label, color, bg, labelColor }: { value: string; labe
       <Text style={{ fontSize: 11, fontWeight: "600", color: labelColor, marginTop: 2, textAlign: "center" }} numberOfLines={2}>
         {label}
       </Text>
+    </View>
+  );
+}
+
+// "Thu, Nov 26" this year, "Thu, Nov 26, 2025" before.
+function readoutDate(date: string) {
+  const d = parseLocalDate(date);
+  return d.toLocaleDateString("en-US", {
+    weekday: "short", month: "short", day: "numeric",
+    ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
+// The workout behind the tapped (or newest) chart point: its value, the set
+// that produced it and the change from the workout before.
+function ChartReadout({ point, previous, metric, isLatest }: {
+  point: ProgressPoint | undefined;
+  previous: ProgressPoint | undefined;
+  metric: ProgressMetric;
+  isLatest: boolean;
+}) {
+  const { colors } = useTheme();
+  const { toDisplay, label: unit } = useUnits();
+  if (!point) return null;
+  const shown = (v: number) => toDisplay(v) ?? v;
+  // Est. 1RM is whole numbers everywhere else on this screen.
+  const charted = (v: number) => (metric === "e1rm" ? Math.round(shown(v)) : shown(v));
+  const value = charted(point.value);
+  const valueText = metric === "volume" ? formatVolume(value) : String(Math.round(value * 10) / 10);
+  const detail = metric === "volume"
+    ? `${point.sets} set${point.sets === 1 ? "" : "s"} · ${point.reps} reps`
+    : point.set
+    ? `${metric === "e1rm" ? "From" : "Top set"} ${shown(point.set.weight)} ${unit}${point.set.reps != null ? ` × ${point.set.reps}` : ""}`
+    : "";
+  const diff = previous ? Math.round((value - charted(previous.value)) * 10) / 10 : null;
+  const diffText = diff == null ? null
+    : diff === 0 ? "Same as last time"
+    : `${diff > 0 ? "▲" : "▼"} ${metric === "volume" ? formatVolume(Math.abs(diff)) : Math.abs(diff)} ${unit}`;
+  const label = metric === "weight" ? "Best weight" : metric === "e1rm" ? "Est. 1RM" : "Volume";
+  return (
+    <View
+      style={{ flexDirection: "row", alignItems: "flex-end", marginBottom: 10 }}
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={`${readoutDate(point.date)}. ${label} ${valueText} ${unit}. ${detail}. ${diffText ?? ""}`}
+    >
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 12, fontWeight: "600", color: colors.textSecondary }}>
+          {isLatest ? "Latest · " : ""}{readoutDate(point.date)}
+        </Text>
+        <Text style={{ fontSize: 22, fontWeight: "800", color: colors.text, marginTop: 2 }}>
+          {valueText}{" "}
+          <Text style={{ fontSize: 13, fontWeight: "600", color: colors.textSecondary }}>{unit}</Text>
+        </Text>
+        {detail ? (
+          <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 1 }}>{detail}</Text>
+        ) : null}
+      </View>
+      {diffText ? (
+        <View style={{
+          paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
+          backgroundColor: diff! > 0 ? colors.successLight : colors.surfaceSecondary,
+        }}>
+          <Text style={{ fontSize: 12, fontWeight: "700", color: diff! > 0 ? colors.success : colors.textSecondary }}>
+            {diffText}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }
