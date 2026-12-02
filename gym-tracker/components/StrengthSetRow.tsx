@@ -5,6 +5,7 @@ import { useTheme } from "@/theme/ThemeContext";
 import { useUnits } from "@/utils/units";
 import { formatNumberInput, parseDecimalInput, parseIntInput } from "@/utils/numberInput";
 import { tapLight } from "@/utils/haptics";
+import { blanksFromPrevious } from "@/utils/setFill";
 
 /**
  * One weight × reps row in the workout logger: set number (tap for
@@ -72,18 +73,23 @@ const StrengthSetRow = memo(function StrengthSetRow({
   const toggleCompleted = useCallback(() => {
     const completing = !set.completed;
     const updates: any = { completed: completing };
-    // Completing an empty set copies last session's numbers (like Strong/Hevy):
-    // the "previous" column is the plan, so one tap logs "same as last time".
-    if (completing && weight.trim() === "" && reps.trim() === "" && hasPrev) {
-      setWeight(formatNumberInput(toDisplay(prevSet.weight)));
-      setReps(formatNumberInput(prevSet.reps));
+    // Completing copies last session's numbers into any box left blank (like
+    // Strong/Hevy): the PREVIOUS column is the plan, so one tap logs "same as
+    // last time", and typing just a new weight keeps last time's reps.
+    const fill = completing && hasPrev ? blanksFromPrevious(weight, reps, prevSet) : {};
+    if (fill.weight !== undefined) {
+      setWeight(formatNumberInput(toDisplay(fill.weight)));
       // Copy the stored lbs value directly — going through the kg text and
       // back would drift it by rounding (225 lb → 102.1 kg → 225.1 lb).
-      if (prevSet.weight !== set.weight) updates.weight = prevSet.weight ?? null;
-      if (prevSet.reps !== set.reps) updates.reps = prevSet.reps ?? null;
+      if (fill.weight !== set.weight) updates.weight = fill.weight;
     } else {
       const nextWeight = weightUpdate(weight);
       if (nextWeight !== undefined) updates.weight = nextWeight;
+    }
+    if (fill.reps !== undefined) {
+      setReps(formatNumberInput(fill.reps));
+      if (fill.reps !== set.reps) updates.reps = fill.reps;
+    } else {
       const repsVal = parseIntInput(reps);
       if (repsVal !== set.reps) updates.reps = repsVal;
     }
