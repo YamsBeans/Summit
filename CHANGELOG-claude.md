@@ -500,3 +500,51 @@ Build status: `tsc` is clean, `npm run lint` shows 0 errors and 0 warnings, `jes
 - **Idempotent inserts** (a client UUID column). This needs a schema change.
 - Share image for Workout Complete.
 - Supersets.
+
+## 2026-12-02 (Wed)
+
+Build status: `tsc` is clean, `npm run lint` shows 0 errors and 0 warnings, `jest` passes 413 tests in 51 suites (up from 398 in 48), and `expo export -p web` builds. I checked the changed screens in a headless browser at phone width (360/390/430), in light and dark, in local mode with about 10 weeks of seeded Push/Pull/Legs workouts. A read-only subagent audited Home, the Resume bar, Workout Complete, Records and the exercise picker. A second one reviewed this run's diff. I fixed what both found, except where noted below.
+
+### New / UX
+- **Exercise chart: tap a point to see that workout** (like Strong).
+  - A readout above the chart shows the newest workout by default: "Latest · Thu, Nov 26 · 235 lbs · Top set 235 lbs × 5", plus the change from the workout before ("▲ 5 lbs").
+  - Tapping a point switches the readout to that workout and highlights it with a strip.
+  - Volume shows sets and reps. Est. 1RM shows the set it came from.
+  - The points come from `utils/progressPoints.ts`, which replaces the inline chart code.
+- **Ticking a set fills each blank box from last time** (like Strong/Hevy). Before, only a completely blank set was filled. Typing just a new weight and ticking saved the set with no reps, so it had no volume and no PR, even though the reps box showed last time's 5.
+- **The exercise chart's first date label is no longer clipped** ("ov 2"). The point spacing is now fitted to the width, so the window opens with its left edge between two dates (`alignedChartSpacing`).
+- **Records:** older PRs show the year ("Dec 2, 2025").
+- **Finish** shows "Saving…" while it runs.
+
+### Bugs fixed
+- **A dead Resume bar.** If a workout was discarded or finished on another device, Resume showed "Session not found" but kept the bar. Every Start button then led back to that workout until the app restarted. The bar is now cleared when the workout is definitely gone or finished. A gone workout means signed in plus Supabase's no-row error, or a local workout the device store doesn't have. An offline cache miss keeps the bar.
+- **Home could create two workouts.** Quick Start and Start Routine had separate double-tap guards, so tapping both on a slow network started two workouts. They now share one guard, and each disables the other.
+- **Starting right after launch** could miss an unfinished workout, because the Resume bar only fills in once the start-up lookup returns.
+  - Start now checks the store first and offers Resume instead.
+  - The start-up lookup no longer replaces a workout opened while it was in flight.
+- **Swiping back while Finish was saving** lost the Workout Complete screen. Leaving is now blocked while Finish runs, for at most 15 s, so a stalled connection can't trap you. Browser Back on web can't be blocked.
+- **Finish now scores the sets after the last typed value is saved.** In practice ticked sets are read-only, so the audit's "100 → 120 then Finish" case can't be reached today. This guards against future changes.
+- **Exercise picker:** after picking with the Chest/Strength filters on, the next Add Exercise was still filtered, which hid everything else. Picking or closing now resets both filters.
+- **Resume bar:** a bad `start_time` no longer shows "NaN:NaN".
+- **Screen readers:** the routine card and the Resume bar are each a single element, which hid Start Routine, the options button and Discard. These are now offered as accessibility actions, and the inner buttons have labels.
+- **Checked and already fine:** Top Lifts, the history PR pill (`prCountsBySession`) and PR detection all merge two blocks of the same exercise. That was last run's open question.
+
+### Needs Yams's decision or check
+- **Check the chart spacing fix on a phone.** The geometry was measured on web. The reviewer thinks native scroll width may differ by about the point radius, which would leave the first label slightly off.
+- **Chart focus on swipe.** gifted-charts focuses a point when a touch starts. Swiping sideways through history can therefore move the readout to the point under your finger, and it stays there. I left this as is.
+- **Volume includes warm-ups,** on the chart and the readout, as before. Est. 1RM leaves them out.
+- **Still open from earlier runs:**
+  - Outbox give-up window.
+  - Please try swipe-to-delete on a real dev build.
+  - Routine editor "Cancel" vs "Back".
+  - RPE is whole numbers only.
+  - Should warm-ups count toward PRs?
+  - `completed = null` counts as done.
+  - `routines.routine_order` isn't in `supabaseSchema.md`.
+  - Offline routine edits are refused rather than queued.
+
+### Ideas for next run
+- A share image for Workout Complete (needs `react-native-view-shot`, plus `expo-sharing` on native).
+- Supersets.
+- Idempotent inserts (a client UUID column). Both need schema changes.
+- A time-range toggle (3M / 1Y / All) on the exercise chart.
