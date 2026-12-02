@@ -93,6 +93,10 @@ export default function MinimizedWorkoutBar() {
         onPress={handleResume}
         accessibilityRole="button"
         accessibilityLabel={`Resume ${activeWorkout.sessionName}, ${formatTime(elapsed)} elapsed`}
+        // The bar is one element to a screen reader, which hides the trash
+        // button inside it; offer Discard as an action instead.
+        accessibilityActions={[{ name: "discard", label: "Discard workout" }]}
+        onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === "discard") setShowDiscard(true); }}
       >
         {/* Live pulse dot */}
         <View style={styles.dotContainer}>

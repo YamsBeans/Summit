@@ -80,9 +80,24 @@ export default function WorkoutsScreen() {
   const hasLoadedRef = useRef(false);
   const { colors } = useTheme();
   const connection = useConnectionMode();
-  const { activeWorkout } = useActiveWorkout();
+  const { activeWorkout, minimizeWorkout } = useActiveWorkout();
   const [showInProgress, setShowInProgress] = useState(false);
   const [startingEmpty, setStartingEmpty] = useState(false);
+  // One flag for every Start button: Quick Start and a routine's Start each
+  // had their own guard, so tapping both on a slow network made two workouts.
+  const startingRef = useRef(false);
+
+  // The Resume bar is only filled in once the app's start-up lookup returns,
+  // so a Start tapped straight after launch couldn't see an unfinished
+  // workout. Ask the store too before creating another.
+  const foundUnfinished = useCallback(async (userId: string) => {
+    const { data } = await db.getActiveSession(userId).catch(() => ({ data: null as any }));
+    if (!data || data.end_time) return false;
+    const ts = new Date(`${data.session_date}T${data.start_time}`).getTime();
+    minimizeWorkout(data.session_id, data.session_name, Number.isFinite(ts) ? ts : Date.now());
+    setShowInProgress(true);
+    return true;
+  }, [minimizeWorkout]);
 
   const resumeActive = useCallback(() => {
     setShowInProgress(false);
@@ -161,11 +176,14 @@ export default function WorkoutsScreen() {
   // Quick start: an empty workout you add exercises to as you go.
   const handleStartEmpty = useGuardedPress(async () => {
     if (activeWorkout) { setShowInProgress(true); return; }
+    if (startingRef.current) return;
+    startingRef.current = true;
     setError(null);
     setStartingEmpty(true);
     try {
       const { data: { user } } = await db.getUser();
       if (!user) { setError("Not authenticated"); return; }
+      if (await foundUnfinished(user.id)) return;
       const { data: session, error: err } = await db.startWorkoutSession({
         routine_id: null,
         session_name: defaultWorkoutName(),
@@ -173,7 +191,10 @@ export default function WorkoutsScreen() {
       });
       if (err || !session) { setError(err?.message ?? "Could not start workout"); return; }
       router.push({ pathname: "/workout", params: { sessionId: String(session.session_id) } });
+    } catch (e: any) {
+      setError(e?.message ?? "Could not start workout");
     } finally {
+      startingRef.current = false;
       setStartingEmpty(false);
     }
   }, 1000);
@@ -181,18 +202,22 @@ export default function WorkoutsScreen() {
   const handleStartWorkout = useGuardedPress(async (routineId: number) => {
     // Only one workout at a time — starting another would strand the first.
     if (activeWorkout) { setShowInProgress(true); return; }
+    if (startingRef.current) return;
+    startingRef.current = true;
     setError(null);
     setStartingId(routineId);
     // try/finally: a thrown read must not leave every Start button disabled.
     try {
       const { data: { user } } = await db.getUser();
       if (!user) { setError("Not authenticated"); return; }
+      if (await foundUnfinished(user.id)) return;
       const { data: session, error: err } = await db.startWorkoutFromRoutine(routineId, user.id);
       if (err || !session) { setError(err?.message ?? "Could not start workout"); return; }
       router.push({ pathname: "/workout", params: { sessionId: String(session.session_id) } });
     } catch (e: any) {
       setError(e?.message ?? "Could not start workout");
     } finally {
+      startingRef.current = false;
       setStartingId(null);
     }
   }, 1000);
@@ -324,7 +349,7 @@ export default function WorkoutsScreen() {
               { backgroundColor: activeWorkout ? colors.success : colors.primary },
               (pressed || startingEmpty) && { opacity: 0.75 },
             ]}
-            disabled={startingEmpty}
+            disabled={startingEmpty || startingId !== null}
             onPress={activeWorkout ? resumeActive : handleStartEmpty}
             accessibilityRole="button"
             accessibilityLabel={activeWorkout ? `Resume ${activeWorkout.sessionName}` : "Start an empty workout"}
@@ -431,6 +456,18 @@ export default function WorkoutsScreen() {
                     },
                   })
                 }
+                accessibilityRole="button"
+                accessibilityLabel={`${item.routine_name}${item.routine_id === nextUpId ? ", up next" : ""}. Opens the routine.`}
+                // The card is one element to a screen reader, so Start and
+                // the options menu inside it are offered as actions.
+                accessibilityActions={[
+                  { name: "start", label: "Start routine" },
+                  { name: "options", label: "Routine options" },
+                ]}
+                onAccessibilityAction={(e) => {
+                  if (e.nativeEvent.actionName === "start") handleStartWorkout(item.routine_id);
+                  else if (e.nativeEvent.actionName === "options") openRoutineOptions(item);
+                }}
               >
                 <View style={styles.routineInfo}>
                   <View style={[styles.routineIconWrap, { backgroundColor: colors.primaryLight }]}>
@@ -473,6 +510,8 @@ export default function WorkoutsScreen() {
                     onPress={(e) => { e.stopPropagation(); openRoutineOptions(item); }}
                     hitSlop={8}
                     style={styles.ellipsisBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Options for ${item.routine_name}`}
                   >
                     <Ionicons name="ellipsis-horizontal" size={20} color={colors.textTertiary} />
                   </Pressable>
@@ -485,11 +524,14 @@ export default function WorkoutsScreen() {
                     { backgroundColor: colors.primary },
                     startingId === item.routine_id && { opacity: 0.6 },
                   ]}
-                  disabled={startingId !== null}
+                  disabled={startingId !== null || startingEmpty}
                   onPress={(e) => {
                     e.stopPropagation();
                     handleStartWorkout(item.routine_id);
                   }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Start ${item.routine_name}`}
+                  accessibilityState={{ disabled: startingId !== null || startingEmpty, busy: startingId === item.routine_id }}
                 >
                   <Ionicons name="play" size={14} color="#fff" style={{ marginRight: 6 }} />
                   <Text style={styles.startBtnText}>
