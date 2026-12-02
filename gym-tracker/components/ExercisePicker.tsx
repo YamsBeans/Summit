@@ -179,6 +179,7 @@ export default function ExercisePicker({ visible, onSelect, onClose }: Props) {
   const handleClose = () => {
     setSearch("");
     setMuscle(null);
+    setActiveCategory('all');
     setShowCreateForm(false);
     setNewName(""); setNewMuscle(""); setNewEquip(""); setNewType('strength');
     onClose();
@@ -189,6 +190,11 @@ export default function ExercisePicker({ visible, onSelect, onClose }: Props) {
     setRecentIds(nextRecent);
     if (recentKey) AsyncStorage.setItem(recentKey, JSON.stringify(nextRecent)).catch(() => {});
     setSearch("");
+    // Start the next Add Exercise unfiltered, as Close already did for the
+    // muscle chip: a leftover Chest filter hid every other exercise and
+    // shrank "All exercises (N)" with nothing on screen saying why.
+    setMuscle(null);
+    setActiveCategory('all');
     setShowCreateForm(false);
     // Ensure exercise_type is set before passing to caller
     onSelect({ ...exercise, exercise_type: getExerciseType(exercise) });

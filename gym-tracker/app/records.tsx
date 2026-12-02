@@ -182,7 +182,7 @@ export default function RecordsScreen() {
               </View>
               {r.achievedAt ? (
                 <Text style={{ fontSize: 12, color: colors.textTertiary }}>
-                  {new Date(r.achievedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                  {recordDate(r.achievedAt)}
                 </Text>
               ) : null}
               <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
@@ -192,4 +192,16 @@ export default function RecordsScreen() {
       )}
     </View>
   );
+}
+
+// "Dec 2" this year, "Dec 2, 2025" before: a year-old record otherwise read
+// as if it were set today.
+function recordDate(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
 }
