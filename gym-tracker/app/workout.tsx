@@ -39,6 +39,7 @@ import ExerciseNote from "@/components/ExerciseNote";
 import ElapsedTime from "@/components/ElapsedTime";
 import { lastTimeForSummary, previousBySessionExercise, previousForInstance, previousNoteBySessionExercise } from "@/utils/previousInstances";
 import { formatDistance, formatDurationShort } from "@/utils/cardioUtils";
+import { sessionIsGone } from "@/utils/sessionGone";
 
 
 export default function WorkoutScreen() {
@@ -53,7 +54,7 @@ export default function WorkoutScreen() {
   const navigation = useNavigation();
   const scrollRef = useRef<ScrollView>(null);
   const { colors } = useTheme();
-  const { minimizeWorkout, clearActiveWorkout } = useActiveWorkout();
+  const { minimizeWorkout, clearActiveWorkout, clearActiveWorkoutIf } = useActiveWorkout();
   const { unit, toDisplay, toStorage, label: unitLabel } = useUnits();
   const { distanceUnit } = useDistanceUnit();
   const { sessionId: sessionIdParam } = useLocalSearchParams<{ sessionId: string }>();
@@ -306,8 +307,15 @@ export default function WorkoutScreen() {
         const ts = new Date(
           sessionResult.data.session_date + "T" + sessionResult.data.start_time
         ).getTime();
-        minimizeWorkout(sessionResult.data.session_id, sessionResult.data.session_name, ts);
+        minimizeWorkout(sessionResult.data.session_id, sessionResult.data.session_name, Number.isFinite(ts) ? ts : Date.now());
+      } else {
+        // Finished elsewhere (another device): don't keep offering Resume.
+        clearActiveWorkoutIf(sessionResult.data.session_id);
       }
+    } else if (sessionIsGone(sessionId, sessionResult.error)) {
+      // Discarded elsewhere. Without this the Resume bar stayed, and every
+      // Start button led back to this dead workout until a restart.
+      clearActiveWorkoutIf(sessionId);
     }
 
     const exs = [...(exercisesResult.data ?? [])].sort((a: any, b: any) => a.exercise_order - b.exercise_order);
@@ -559,6 +567,9 @@ export default function WorkoutScreen() {
     setFinishPrompt(null);
     setError(null);
     await flushDrafts();
+    // The flush just saved any value still being typed; score that, not
+    // the render's copy from before it (a 100 → 120 edit missed its PR).
+    const finalSets = exerciseSetsRef.current;
     // Counted before finishing: an offline-started workout gets a new server
     // id once it syncs, which the history read afterwards could count twice.
     const workoutNumber = await db.getUser()
@@ -592,9 +603,9 @@ export default function WorkoutScreen() {
 
         // Strength PRs
         const strengthExercises = exercises.filter((e: any) => e.exercise_type !== 'cardio');
-        const prs = detectPRs(strengthExercises, exerciseSets, existingPRs ?? []);
+        const prs = detectPRs(strengthExercises, finalSets, existingPRs ?? []);
         const setsByExercise = new Map(
-          groupSetsByExercise(exercises, exerciseSets).map((g) => [g.exercise.exercise_id, g.sets]));
+          groupSetsByExercise(exercises, finalSets).map((g) => [g.exercise.exercise_id, g.sets]));
         for (const pr of prs) {
           const sets = setsByExercise.get(pr.exerciseId) ?? [];
           const prev = (existingPRs ?? []).find((r: any) => r.exercise_id === pr.exerciseId && r.pr_type !== 'cardio');
@@ -604,7 +615,7 @@ export default function WorkoutScreen() {
 
         // Cardio PRs
         const cardioExercises = exercises.filter((e: any) => e.exercise_type === 'cardio');
-        for (const { exercise: ex, sets } of groupSetsByExercise(cardioExercises, exerciseSets)) {
+        for (const { exercise: ex, sets } of groupSetsByExercise(cardioExercises, finalSets)) {
           const existingPR = (existingPRs ?? []).find((r: any) => r.exercise_id === ex.exercise_id && r.pr_type === 'cardio') ?? null;
           const cardioPR = detectCardioPRs(ex, sets, existingPR);
           if (cardioPR) {
@@ -646,7 +657,7 @@ export default function WorkoutScreen() {
     // iOS won't present the summary while the "Finish Workout?" dialog is
     // still fading out, and the summary is the only way off this screen.
     if (Platform.OS === "ios") await new Promise((r) => setTimeout(r, 400));
-    setSummary({ ...buildWorkoutSummary(exercises, exerciseSets, summaryPRs, durationSeconds, lastTimeForSummary(prevInstances)), workoutNumber });
+    setSummary({ ...buildWorkoutSummary(exercises, finalSets, summaryPRs, durationSeconds, lastTimeForSummary(prevInstances)), workoutNumber });
   }, 1000);
 
   const handleSummaryAddPhoto = useCallback(() => {
