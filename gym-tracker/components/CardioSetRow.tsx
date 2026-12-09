@@ -1,14 +1,14 @@
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useTheme } from "@/theme/ThemeContext";
 import {
   computePace,
-  digitsToSeconds,
+  cardioSetUpdates,
+  distanceInputText,
   formatDigits,
   formatDuration,
   metersToDisplay,
-  parseDistanceToMeters,
   secondsToDigits,
 } from "@/utils/cardioUtils";
 
@@ -25,11 +25,6 @@ type Props = {
   workingNumber?: number;
 };
 
-// Stored meters → the text shown in the distance box, in the user's unit.
-function toDistStr(meters: number | null | undefined, unit: "km" | "mi"): string {
-  return meters != null ? String(parseFloat(metersToDisplay(meters, unit).toFixed(2))) : "";
-}
-
 const CardioSetRow = memo(function CardioSetRow({
   set,
   sessionExerciseId,
@@ -43,47 +38,46 @@ const CardioSetRow = memo(function CardioSetRow({
 }: Props) {
   const { colors } = useTheme();
 
-  const [distanceInput, setDistanceInput] = useState(toDistStr(set.distance_meters, distanceUnit));
+  const [distanceInput, setDistanceInput] = useState(distanceInputText(set.distance_meters, distanceUnit));
   const [digitBuffer, setDigitBuffer] = useState(() => secondsToDigits(set.duration_seconds));
+  // Don't overwrite a box the user is typing in when the stored set changes.
+  const isFocused = useRef<"distance" | "duration" | null>(null);
 
   useEffect(() => {
-    setDistanceInput(toDistStr(set.distance_meters, distanceUnit));
+    if (isFocused.current !== "distance") setDistanceInput(distanceInputText(set.distance_meters, distanceUnit));
   }, [set.distance_meters, distanceUnit]);
 
   useEffect(() => {
-    setDigitBuffer(secondsToDigits(set.duration_seconds));
+    if (isFocused.current !== "duration") setDigitBuffer(secondsToDigits(set.duration_seconds));
   }, [set.duration_seconds]);
 
   const buildUpdates = useCallback(
-    (distStr: string, durSec: number) => {
-      const distMeters = parseDistanceToMeters(distStr, distanceUnit);
-      const pace =
-        durSec > 0 && distMeters != null && distMeters > 0
-          ? computePace(distMeters, durSec)
-          : null;
-      return {
-        duration_seconds: durSec > 0 ? durSec : null,
-        distance_meters: distMeters ?? null,
-        pace_sec_per_km: pace,
-      };
-    },
-    [distanceUnit]
+    (distStr: string, digits: string, fillFrom?: any) =>
+      cardioSetUpdates(distStr, digits, set, distanceUnit, fillFrom),
+    [set, distanceUnit]
   );
 
+  // Save on blur, but only when something actually changed.
   const commitNow = useCallback(
-    (distStr: string, durSec: number) => {
-      onUpdate(set.session_set_id, sessionExerciseId, buildUpdates(distStr, durSec));
+    (distStr: string, digits: string) => {
+      const updates = buildUpdates(distStr, digits);
+      if (
+        updates.distance_meters === (set.distance_meters ?? null) &&
+        updates.duration_seconds === (set.duration_seconds ?? null)
+      ) return;
+      onUpdate(set.session_set_id, sessionExerciseId, updates);
     },
-    [set.session_set_id, sessionExerciseId, onUpdate, buildUpdates]
+    [set.session_set_id, set.distance_meters, set.duration_seconds, sessionExerciseId, onUpdate, buildUpdates]
   );
 
   // Report unsaved typing to the screen (see StrengthSetRow's onDraft).
   const reportDraft = useCallback((distStr: string, digits: string) => {
-    onDraft?.(set.session_set_id, sessionExerciseId, buildUpdates(distStr, digitsToSeconds(digits)));
+    onDraft?.(set.session_set_id, sessionExerciseId, buildUpdates(distStr, digits));
   }, [onDraft, set.session_set_id, sessionExerciseId, buildUpdates]);
 
   const handleDistanceBlur = useCallback(() => {
-    commitNow(distanceInput, digitsToSeconds(digitBuffer));
+    isFocused.current = null;
+    commitNow(distanceInput, digitBuffer);
   }, [distanceInput, digitBuffer, commitNow]);
 
   const handleDurationChange = useCallback((text: string) => {
@@ -96,37 +90,36 @@ const CardioSetRow = memo(function CardioSetRow({
   const hasPrev = prevSet?.distance_meters != null || prevSet?.duration_seconds != null;
 
   const handleDurationBlur = useCallback(() => {
-    commitNow(distanceInput, digitsToSeconds(digitBuffer));
+    isFocused.current = null;
+    commitNow(distanceInput, digitBuffer);
   }, [digitBuffer, distanceInput, commitNow]);
 
   // Copy last time's distance/time into this row (like strength rows).
-  const copyPrevious = useCallback((completed?: boolean) => {
+  const copyPrevious = useCallback(() => {
     const dist = prevSet?.distance_meters ?? null;
     const dur = prevSet?.duration_seconds ?? null;
-    setDistanceInput(toDistStr(dist, distanceUnit));
+    setDistanceInput(distanceInputText(dist, distanceUnit));
     setDigitBuffer(secondsToDigits(dur));
     const pace = dist && dur ? computePace(dist, dur) : null;
     onUpdate(set.session_set_id, sessionExerciseId, {
       distance_meters: dist,
       duration_seconds: dur,
       pace_sec_per_km: pace,
-      ...(completed != null ? { completed } : {}),
     });
   }, [prevSet, distanceUnit, set.session_set_id, sessionExerciseId, onUpdate]);
 
   const toggleCompleted = useCallback(() => {
     const completing = !set.completed;
-    // Ticking an empty row logs last time's numbers instead of an empty set.
-    if (completing && distanceInput.trim() === "" && digitBuffer === "" && hasPrev) {
-      copyPrevious(true);
-    } else {
-      onUpdate(set.session_set_id, sessionExerciseId, {
-        completed: completing,
-        ...buildUpdates(distanceInput, digitsToSeconds(digitBuffer)),
-      });
+    // Ticking fills each blank box from last time (like strength rows), so
+    // typing only the time still logs last time's distance.
+    const updates = buildUpdates(distanceInput, digitBuffer, completing && hasPrev ? prevSet : null);
+    if (completing) {
+      setDistanceInput(distanceInputText(updates.distance_meters, distanceUnit));
+      setDigitBuffer(secondsToDigits(updates.duration_seconds));
     }
+    onUpdate(set.session_set_id, sessionExerciseId, { completed: completing, ...updates });
     if (completing) onComplete?.(sessionExerciseId);
-  }, [set, sessionExerciseId, onUpdate, onComplete, distanceInput, digitBuffer, buildUpdates, hasPrev, copyPrevious]);
+  }, [set, sessionExerciseId, onUpdate, onComplete, distanceInput, digitBuffer, buildUpdates, hasPrev, prevSet, distanceUnit]);
 
   const isCompleted = set.completed === true;
   const isWarmup = set.is_warmup === true;
@@ -192,6 +185,7 @@ const CardioSetRow = memo(function CardioSetRow({
         style={[rowStyles.cell, { backgroundColor: inputBg, color: inputColor }]}
         value={distanceInput}
         onChangeText={(t) => { setDistanceInput(t); reportDraft(t, digitBuffer); }}
+        onFocus={() => { isFocused.current = "distance"; }}
         onBlur={handleDistanceBlur}
         placeholder="0.00"
         placeholderTextColor={colors.textTertiary}
@@ -206,6 +200,7 @@ const CardioSetRow = memo(function CardioSetRow({
         style={[rowStyles.cell, { backgroundColor: inputBg, color: inputColor }]}
         value={formatDigits(digitBuffer)}
         onChangeText={handleDurationChange}
+        onFocus={() => { isFocused.current = "duration"; }}
         onBlur={handleDurationBlur}
         placeholder="00:00:00"
         placeholderTextColor={colors.textTertiary}

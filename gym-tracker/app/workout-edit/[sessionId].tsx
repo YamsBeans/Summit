@@ -23,7 +23,7 @@ import { useProgressPhotoUrl } from "@/utils/useProgressPhotoUrl";
 import ExercisePicker from "@/components/ExercisePicker";
 import ProgressPhotoModal from "@/components/ProgressPhotoModal";
 import { useUnits, useDistanceUnit, type DistanceUnit } from "@/utils/units";
-import { computePace, digitsToSeconds, formatDigits, metersToDisplay, parseDistanceToMeters, secondsToDigits } from "@/utils/cardioUtils";
+import { computePace, digitsToSeconds, distanceInputText, formatDigits, resolveDistanceMeters, secondsToDigits } from "@/utils/cardioUtils";
 import { formatNumberInput, parseDecimalInput, parseIntInput } from "@/utils/numberInput";
 import { createSerialQueue, nextSetNumber, renumberChanges, workingSetNumber } from "@/utils/setNumbers";
 import { logError } from "@/utils/log";
@@ -1011,9 +1011,7 @@ function CardioEditInputs({
   colors: any;
   onCommit: (distanceMeters: number | null, durationSeconds: number | null) => void;
 }) {
-  const shownDist = set.distance_meters != null
-    ? String(parseFloat(metersToDisplay(set.distance_meters, distanceUnit).toFixed(2)))
-    : "";
+  const shownDist = distanceInputText(set.distance_meters, distanceUnit);
   const [dist, setDist] = useState(shownDist);
   const [digits, setDigits] = useState(() => secondsToDigits(set.duration_seconds));
 
@@ -1022,11 +1020,9 @@ function CardioEditInputs({
 
   const commit = () => {
     // Keep the stored meters when the visible distance wasn't touched.
-    const meters = dist.trim() === shownDist
-      ? set.distance_meters
-      : parseDistanceToMeters(dist.replace(",", "."), distanceUnit);
+    const meters = resolveDistanceMeters(dist, set.distance_meters, distanceUnit);
     const secs = digitsToSeconds(digits);
-    onCommit(meters != null && meters > 0 ? meters : null, secs > 0 ? secs : null);
+    onCommit(meters, secs > 0 ? secs : null);
   };
   useCommitOnUnmount(commit);
 
