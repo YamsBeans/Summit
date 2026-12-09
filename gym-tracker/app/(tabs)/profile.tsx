@@ -1,3 +1,4 @@
+import { computeCardioStats } from "@/utils/cardioStats";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Image, Modal, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -160,11 +161,10 @@ export default function ProfileScreen() {
       const { data: { user } } = await db.getUser();
       if (!user) { setError("Not authenticated"); return; }
 
-      const [profileResult, sessionsResult, savedStatIds, cardioStatsResult, customResult] = await Promise.all([
+      const [profileResult, sessionsResult, savedStatIds, customResult] = await Promise.all([
         db.getUserProfile(user.id),
         db.getWorkoutSessions(user.id),
         savedStatsPromise,
-        db.getCardioStats(user.id),
         db.getCustomExercises(user.id),
       ]);
       if (superseded()) return;
@@ -174,8 +174,6 @@ export default function ProfileScreen() {
         if (c.primary_muscle) custom[c.exercise_id] = [c.primary_muscle];
       }
       setCustomMuscles(custom);
-
-      if (cardioStatsResult.data) setCardioStats(cardioStatsResult.data);
 
       setSelectedStats(savedStatIds);
 
@@ -204,6 +202,8 @@ export default function ProfileScreen() {
       for (const set of allSetsFlat ?? []) {
         (setsByExercise[set.session_exercise_id] ??= []).push(set);
       }
+
+      setCardioStats(computeCardioStats(sessionsData, exercisesBySession, setsByExercise));
 
       let overallVolume = 0;
       let overallSets = 0;
