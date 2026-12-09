@@ -65,15 +65,15 @@ export default function MinimizedWorkoutBar() {
   const handleConfirmDiscard = useCallback(async () => {
     if (!activeWorkout) return;
     setShowDiscard(false);
-    cancelRestDoneNotification();
-    clearActiveRestTimer();
     const { error } = await db.deleteWorkoutSession(activeWorkout.sessionId);
     if (error) {
-      // Keep the bar: the session is still there and would come back as
-      // "Resume" on the next launch anyway.
+      // Keep the bar (and its rest timer): the session is still there and
+      // would come back as "Resume" on the next launch anyway.
       showAlert("Couldn't Discard Workout", error.message ?? "Please try again.");
       return;
     }
+    cancelRestDoneNotification();
+    clearActiveRestTimer();
     clearActiveWorkout();
   }, [activeWorkout, clearActiveWorkout]);
 

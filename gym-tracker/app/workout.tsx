@@ -1,3 +1,4 @@
+import { beginPendingSave, endPendingSave, withPendingSaves, type PendingSaves } from "@/utils/pendingSaves";
 import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import {
   ActivityIndicator, KeyboardAvoidingView, Platform, Pressable,
@@ -168,24 +169,29 @@ export default function WorkoutScreen() {
   exercisesRef.current = exercises;
   const [restPickerFor, setRestPickerFor] = useState<any>(null);
 
+  const skipRestTimer = useCallback(() => {
+    skipRest();
+    cancelRestDoneNotification();
+  }, [skipRest]);
+
   // The exercise the current rest started from, for the banner's "Next" line.
   const [restFromExerciseId, setRestFromExerciseId] = useState<number | null>(null);
   const startRestTimer = useCallback((sessionExerciseId?: number) => {
     setRestFromExerciseId(sessionExerciseId ?? null);
     const ex = exercisesRef.current.find((e) => e.session_exercise_id === sessionExerciseId);
     const secs = resolveRest(restOverridesRef.current, ex?.exercise_id, restDuration);
-    if (secs <= 0) return; // rest timer turned off for this exercise
+    if (secs <= 0) {
+      // Rest is off for this exercise: stop one still running from the last
+      // exercise, or its "Rest complete" buzzes mid-set.
+      skipRestTimer();
+      return;
+    }
     startRest(secs);
     const token = beginRestNotification();
     AsyncStorage.getItem("@gym_tracker_notifications").then((val) => {
       if (val === "true") scheduleRestDoneNotification(secs, token);
     });
-  }, [startRest, restDuration]);
-
-  const skipRestTimer = useCallback(() => {
-    skipRest();
-    cancelRestDoneNotification();
-  }, [skipRest]);
+  }, [startRest, restDuration, skipRestTimer]);
 
   // Keep the scheduled "rest complete" notification in sync when the user
   // adjusts the timer — otherwise it still fires at the original end time.
@@ -295,8 +301,25 @@ export default function WorkoutScreen() {
     if (sessionStartTs != null) startTimestamp.current = sessionStartTs;
   }, [sessionStartTs]);
 
+  // Set when a read fails, so the screen offers Try Again instead of
+  // editable empty lists (Add Set on a hidden list reused set 1, and Finish
+  // scored a workout with sets missing).
+  const [loadFailed, setLoadFailed] = useState<string | null>(null);
+
   const loadSession = async () => {
     setLoading(true);
+    setLoadFailed(null);
+    try {
+      await loadSessionInner();
+    } catch (e: any) {
+      logError("workout.loadSession", e);
+      setLoadFailed(e?.message ?? "Something went wrong.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadSessionInner = async () => {
     const sessionId = parseInt(sessionIdParam, 10);
 
     // Fetch session, exercises, and current user all in parallel
@@ -327,6 +350,18 @@ export default function WorkoutScreen() {
       clearActiveWorkoutIf(sessionId);
     }
 
+    if (!sessionResult.data) {
+      // A read error (not a deleted workout) gets a retry, not "not found".
+      if (sessionResult.error && !sessionIsGone(sessionId, sessionResult.error)) {
+        setLoadFailed(sessionResult.error.message ?? "Couldn't load this workout.");
+      }
+      return;
+    }
+    if (exercisesResult.error) {
+      setLoadFailed(exercisesResult.error.message ?? "Couldn't load this workout's exercises.");
+      return;
+    }
+
     const exs = [...(exercisesResult.data ?? [])].sort((a: any, b: any) => a.exercise_order - b.exercise_order);
     setExercises(exs);
 
@@ -347,6 +382,11 @@ export default function WorkoutScreen() {
         : Promise.resolve([]),
     ]);
 
+    const setsErr = setsResults.find((r: any) => r.error)?.error;
+    if (setsErr) {
+      setLoadFailed(setsErr.message ?? "Couldn't load this workout's sets.");
+      return;
+    }
     const setsMap: Record<number, any[]> = {};
     exs.forEach((ex: any, i: number) => {
       setsMap[ex.session_exercise_id] = setsResults[i].data ?? [];
@@ -361,8 +401,6 @@ export default function WorkoutScreen() {
     });
     setPrevInstances(prevMap);
     setPrevNotes(noteMap);
-
-    setLoading(false);
   };
 
   // Exercises added (or swapped in) mid-workout need last session's numbers
@@ -381,10 +419,14 @@ export default function WorkoutScreen() {
     } catch (e) { logError("workout.loadPrevSetsFor", e); return []; }
   }, [session]);
 
+  const pendingSavesRef = useRef<PendingSaves>(new Map());
   const reloadSetsForExercise = async (sessionExerciseId: number) => {
-    const { data } = await db.getSessionExerciseSets(sessionExerciseId);
-    exerciseSetsRef.current = { ...exerciseSetsRef.current, [sessionExerciseId]: data ?? [] };
-    setExerciseSets((prev) => ({ ...prev, [sessionExerciseId]: data ?? [] }));
+    const { data, error } = await db.getSessionExerciseSets(sessionExerciseId);
+    // A failed re-read used to blank the exercise's sets on screen.
+    if (error || !data) return;
+    const rows = withPendingSaves(data, pendingSavesRef.current);
+    exerciseSetsRef.current = { ...exerciseSetsRef.current, [sessionExerciseId]: rows };
+    setExerciseSets((prev) => ({ ...prev, [sessionExerciseId]: rows }));
   };
 
   const updateSet = useCallback(async (
@@ -420,11 +462,16 @@ export default function WorkoutScreen() {
       };
     });
 
-    const { error } = await db.updateSessionExerciseSet(sessionSetId, updates);
-    if (error) {
-      setError(error.message);
-      reloadSetsForExercise(sessionExerciseId);
+    beginPendingSave(pendingSavesRef.current, sessionSetId, updates);
+    let failed = true;
+    try {
+      const { error } = await db.updateSessionExerciseSet(sessionSetId, updates);
+      failed = !!error;
+      if (error) setError(error.message);
+    } finally {
+      endPendingSave(pendingSavesRef.current, sessionSetId, failed);
     }
+    if (failed) reloadSetsForExercise(sessionExerciseId);
   }, []);
 
   const flushDrafts = useCallback(async (exId?: number) => {
@@ -762,6 +809,9 @@ export default function WorkoutScreen() {
   // working set's weight (typed, or last time's). Unticked warm-ups are
   // replaced, so running it again after changing the weight re-plans them.
   const addWarmupSets = useGuardedPress((ex: any) => setJobs(ex.session_exercise_id, async () => {
+    // A working weight still being typed (the ••• tap doesn't blur the box
+    // on native) counts, like Add Set.
+    await flushDrafts(ex.session_exercise_id);
     const sets = exerciseSetsRef.current[ex.session_exercise_id] ?? [];
     const firstWorkIdx = sets.findIndex((s) => !s.is_warmup);
     const prevWork = (prevSets[ex.session_exercise_id] ?? []).find((p: any) => !p.is_warmup && p.weight != null);
@@ -785,6 +835,7 @@ export default function WorkoutScreen() {
     const stale = sets.filter((s) => s.is_warmup && !s.completed);
     const kept = sets.filter((s) => !stale.includes(s));
     for (const s of stale) {
+      draftsRef.current.delete(s.session_set_id);
       const { error } = await db.deleteSessionExerciseSet(s.session_set_id);
       if (error) { setError(error.message); await reloadSetsForExercise(ex.session_exercise_id); return; }
     }
@@ -962,6 +1013,28 @@ export default function WorkoutScreen() {
       <View style={[styles.center, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
         <Text style={{ color: colors.textSecondary, marginTop: 10, fontSize: 14 }}>Loading workout…</Text>
+      </View>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background, padding: 24 }]}>
+        <Ionicons name="cloud-offline-outline" size={40} color={colors.textTertiary} />
+        <Text style={{ color: colors.text, fontSize: 17, fontWeight: "700", marginTop: 12 }}>Couldn&apos;t load this workout</Text>
+        <Text style={{ color: colors.textSecondary, fontSize: 14, marginTop: 6, textAlign: "center" }}>
+          Your sets are safe. Check your connection and try again.
+        </Text>
+        <Pressable
+          onPress={() => loadSession()}
+          style={[styles.retryButton, { backgroundColor: colors.primary }]}
+          accessibilityRole="button"
+        >
+          <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>Try Again</Text>
+        </Pressable>
+        <Pressable onPress={() => router.back()} style={{ marginTop: 14 }} accessibilityRole="button">
+          <Text style={{ color: colors.primary, fontWeight: "600" }}>Go back</Text>
+        </Pressable>
       </View>
     );
   }
@@ -1447,6 +1520,7 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 18, fontWeight: "700" },
   emptyBody: { fontSize: 14, textAlign: "center" },
   center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  retryButton: { marginTop: 20, paddingHorizontal: 28, paddingVertical: 12, borderRadius: 10 },
 
   // Header
   header: {

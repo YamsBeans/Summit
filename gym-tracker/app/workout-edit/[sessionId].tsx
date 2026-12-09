@@ -340,14 +340,27 @@ export default function WorkoutEditScreen() {
     exercisesRef.current.find((e) => e.session_exercise_id === exerciseId)?.sets ?? [];
 
   const handleAddSet = (exercise: EditExercise) => setJobs(exercise.session_exercise_id, async () => {
-    const nextSetNum = nextSetNumber(currentSets(exercise.session_exercise_id));
+    const sets = currentSets(exercise.session_exercise_id);
+    const nextSetNum = nextSetNumber(sets);
+    // Copy the last working set's numbers, like the logger. An empty set used
+    // to be added already ticked, so it counted in history and Sets totals.
+    const src = [...sets].reverse().find((st) => !st.is_warmup && (
+      st.weight_lbs != null || st.reps !== "" || st.distance_meters != null || st.duration_seconds != null
+    ));
+    const copied = {
+      weight: src?.weight_lbs ?? null,
+      reps: src && src.reps !== "" ? Number(src.reps) : null,
+      distance_meters: src?.distance_meters ?? null,
+      duration_seconds: src?.duration_seconds ?? null,
+    };
     const { data: newSet, error: err } = await edits.insertSessionExerciseSet({
       session_exercise_id: exercise.session_exercise_id,
       set_number: nextSetNum,
-      weight: null,
-      reps: null,
+      ...copied,
+      pace_sec_per_km: copied.distance_meters && copied.duration_seconds
+        ? computePace(copied.distance_meters, copied.duration_seconds) : null,
       is_warmup: false,
-      completed: true,
+      completed: !!src,
     });
     if (err || !newSet) {
       setError((err as any)?.message ?? "Failed to add set");
@@ -356,13 +369,13 @@ export default function WorkoutEditScreen() {
     const editSet: EditSet = {
       session_set_id: newSet.session_set_id,
       set_number: nextSetNum,
-      weight_lbs: null,
+      weight_lbs: copied.weight,
       weight: null,
-      reps: "",
+      reps: copied.reps != null ? String(copied.reps) : "",
       is_warmup: false,
-      completed: true,
-      distance_meters: null,
-      duration_seconds: null,
+      completed: !!src,
+      distance_meters: copied.distance_meters,
+      duration_seconds: copied.duration_seconds,
       effort_level: null,
     };
     setExercises((prev) =>
