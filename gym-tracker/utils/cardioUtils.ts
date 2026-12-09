@@ -121,9 +121,32 @@ export function formatDistance(meters: number, unit: 'km' | 'mi'): string {
  * to meters based on the active unit.
  */
 export function parseDistanceToMeters(str: string, unit: 'km' | 'mi'): number | null {
-  const val = parseFloat(str);
-  if (isNaN(val)) return null;
+  // Many non-US decimal pads type "5,2". parseFloat would read that as 5.
+  const cleaned = str.trim().replace(',', '.');
+  if (cleaned === '') return null;
+  const val = Number(cleaned);
+  if (!Number.isFinite(val) || val < 0) return null;
   return unit === 'mi' ? milesToMeters(val) : kmToMeters(val);
+}
+
+/** Stored meters → the text shown in a distance box ("" when unset). */
+export function distanceInputText(meters: number | null | undefined, unit: 'km' | 'mi'): string {
+  return meters != null ? String(parseFloat(metersToDisplay(meters, unit).toFixed(2))) : '';
+}
+
+/**
+ * Meters for a distance box's text. When the text still shows the stored
+ * value, the stored meters are kept, so a 5000 m run shown as "3.11" mi isn't
+ * re-saved as 5005 m. Zero or invalid input gives null.
+ */
+export function resolveDistanceMeters(
+  text: string,
+  storedMeters: number | null | undefined,
+  unit: 'km' | 'mi',
+): number | null {
+  if (text.trim() === distanceInputText(storedMeters, unit)) return storedMeters ?? null;
+  const m = parseDistanceToMeters(text, unit);
+  return m != null && m > 0 ? m : null;
 }
 
 /**
@@ -150,6 +173,16 @@ export function formatPace(secPerKm: number): string {
   const m = Math.floor(secPerKm / 60);
   const s = Math.round(secPerKm % 60);
   return `${m}:${String(s).padStart(2, '0')} /km`;
+}
+
+/**
+ * Format a pace (stored as seconds per km) in the user's unit:
+ * "5:00 /km" or "8:03 /mi".
+ */
+export function formatPaceIn(secPerKm: number, unit: 'km' | 'mi'): string {
+  if (unit === 'km') return formatPace(secPerKm);
+  const perMi = Math.round(secPerKm * 1.609344);
+  return `${Math.floor(perMi / 60)}:${String(perMi % 60).padStart(2, '0')} /mi`;
 }
 
 /**
@@ -209,4 +242,34 @@ export function computeCardioSummary(sets: CardioSetLike[]): CardioSummary {
   }
 
   return { totalDistanceMeters, totalDurationSeconds, bestPaceSecPerKm, bestDistanceMeters };
+}
+
+// ─── Logger row → saved fields ────────────────────────────────────────────────
+
+type CardioStored = { distance_meters?: number | null; duration_seconds?: number | null };
+
+/**
+ * The fields to save for a cardio row's current text. With `fillFrom`
+ * (ticking a set), each blank box takes last time's value on its own, like
+ * strength rows: typing only the time still logs last time's distance.
+ */
+export function cardioSetUpdates(
+  distText: string,
+  digits: string,
+  stored: CardioStored,
+  unit: 'km' | 'mi',
+  fillFrom?: CardioStored | null,
+): { distance_meters: number | null; duration_seconds: number | null; pace_sec_per_km: number | null } {
+  let meters = resolveDistanceMeters(distText, stored.distance_meters, unit);
+  const typedSecs = digitsToSeconds(digits);
+  let secs: number | null = typedSecs > 0 ? typedSecs : null;
+  if (fillFrom) {
+    if (distText.trim() === '' && fillFrom.distance_meters != null) meters = fillFrom.distance_meters;
+    if (digits === '' && fillFrom.duration_seconds != null) secs = fillFrom.duration_seconds;
+  }
+  return {
+    distance_meters: meters,
+    duration_seconds: secs,
+    pace_sec_per_km: meters != null && meters > 0 && secs != null ? computePace(meters, secs) : null,
+  };
 }

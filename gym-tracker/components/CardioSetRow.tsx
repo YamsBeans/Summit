@@ -1,13 +1,14 @@
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useTheme } from "@/theme/ThemeContext";
 import {
   computePace,
-  digitsToSeconds,
+  cardioSetUpdates,
+  distanceInputText,
   formatDigits,
   formatDuration,
   metersToDisplay,
-  parseDistanceToMeters,
   secondsToDigits,
 } from "@/utils/cardioUtils";
 
@@ -17,8 +18,11 @@ type Props = {
   onUpdate: (id: number, exId: number, updates: any) => void;
   onSetNumberPress: (set: any, sessionExerciseId: number) => void;
   prevSet?: any;
-  onComplete?: () => void;
+  onComplete?: (sessionExerciseId: number) => void;
+  onDraft?: (sessionSetId: number, sessionExerciseId: number, updates: Record<string, any>) => void;
   distanceUnit: "km" | "mi";
+  /** Working sets count 1, 2, 3 after warm-ups, like strength rows. */
+  workingNumber?: number;
 };
 
 const CardioSetRow = memo(function CardioSetRow({
@@ -28,71 +32,96 @@ const CardioSetRow = memo(function CardioSetRow({
   onSetNumberPress,
   prevSet,
   onComplete,
+  onDraft,
   distanceUnit,
+  workingNumber,
 }: Props) {
   const { colors } = useTheme();
 
-  const toDistStr = (meters: number | null | undefined) =>
-    meters != null
-      ? String(parseFloat(metersToDisplay(meters, distanceUnit).toFixed(2)))
-      : "";
-
-  const [distanceInput, setDistanceInput] = useState(toDistStr(set.distance_meters));
+  const [distanceInput, setDistanceInput] = useState(distanceInputText(set.distance_meters, distanceUnit));
   const [digitBuffer, setDigitBuffer] = useState(() => secondsToDigits(set.duration_seconds));
+  // Don't overwrite a box the user is typing in when the stored set changes.
+  const isFocused = useRef<"distance" | "duration" | null>(null);
 
   useEffect(() => {
-    setDistanceInput(toDistStr(set.distance_meters));
+    if (isFocused.current !== "distance") setDistanceInput(distanceInputText(set.distance_meters, distanceUnit));
   }, [set.distance_meters, distanceUnit]);
 
   useEffect(() => {
-    setDigitBuffer(secondsToDigits(set.duration_seconds));
+    if (isFocused.current !== "duration") setDigitBuffer(secondsToDigits(set.duration_seconds));
   }, [set.duration_seconds]);
 
   const buildUpdates = useCallback(
-    (distStr: string, durSec: number) => {
-      const distMeters = parseDistanceToMeters(distStr, distanceUnit);
-      const pace =
-        durSec > 0 && distMeters != null && distMeters > 0
-          ? computePace(distMeters, durSec)
-          : null;
-      return {
-        duration_seconds: durSec > 0 ? durSec : null,
-        distance_meters: distMeters ?? null,
-        pace_sec_per_km: pace,
-      };
-    },
-    [distanceUnit]
+    (distStr: string, digits: string, fillFrom?: any) =>
+      cardioSetUpdates(distStr, digits, set, distanceUnit, fillFrom),
+    [set, distanceUnit]
   );
 
+  // Save on blur, but only when something actually changed.
   const commitNow = useCallback(
-    (distStr: string, durSec: number) => {
-      onUpdate(set.session_set_id, sessionExerciseId, buildUpdates(distStr, durSec));
+    (distStr: string, digits: string) => {
+      const updates = buildUpdates(distStr, digits);
+      if (
+        updates.distance_meters === (set.distance_meters ?? null) &&
+        updates.duration_seconds === (set.duration_seconds ?? null)
+      ) return;
+      onUpdate(set.session_set_id, sessionExerciseId, updates);
     },
-    [set.session_set_id, sessionExerciseId, onUpdate, buildUpdates]
+    [set.session_set_id, set.distance_meters, set.duration_seconds, sessionExerciseId, onUpdate, buildUpdates]
   );
+
+  // Report unsaved typing to the screen (see StrengthSetRow's onDraft).
+  const reportDraft = useCallback((distStr: string, digits: string) => {
+    onDraft?.(set.session_set_id, sessionExerciseId, buildUpdates(distStr, digits));
+  }, [onDraft, set.session_set_id, sessionExerciseId, buildUpdates]);
 
   const handleDistanceBlur = useCallback(() => {
-    commitNow(distanceInput, digitsToSeconds(digitBuffer));
+    isFocused.current = null;
+    commitNow(distanceInput, digitBuffer);
   }, [distanceInput, digitBuffer, commitNow]);
 
   const handleDurationChange = useCallback((text: string) => {
     // Strip anything that isn't a digit, cap at 6 digits
-    setDigitBuffer(text.replace(/\D/g, "").slice(0, 6));
-  }, []);
+    const digits = text.replace(/\D/g, "").slice(0, 6);
+    setDigitBuffer(digits);
+    reportDraft(distanceInput, digits);
+  }, [distanceInput, reportDraft]);
+
+  const hasPrev = prevSet?.distance_meters != null || prevSet?.duration_seconds != null;
 
   const handleDurationBlur = useCallback(() => {
-    commitNow(distanceInput, digitsToSeconds(digitBuffer));
+    isFocused.current = null;
+    commitNow(distanceInput, digitBuffer);
   }, [digitBuffer, distanceInput, commitNow]);
+
+  // Copy last time's distance/time into this row (like strength rows).
+  const copyPrevious = useCallback(() => {
+    const dist = prevSet?.distance_meters ?? null;
+    const dur = prevSet?.duration_seconds ?? null;
+    setDistanceInput(distanceInputText(dist, distanceUnit));
+    setDigitBuffer(secondsToDigits(dur));
+    const pace = dist && dur ? computePace(dist, dur) : null;
+    onUpdate(set.session_set_id, sessionExerciseId, {
+      distance_meters: dist,
+      duration_seconds: dur,
+      pace_sec_per_km: pace,
+    });
+  }, [prevSet, distanceUnit, set.session_set_id, sessionExerciseId, onUpdate]);
 
   const toggleCompleted = useCallback(() => {
     const completing = !set.completed;
-    const updates: any = {
-      completed: completing,
-      ...buildUpdates(distanceInput, digitsToSeconds(digitBuffer)),
-    };
-    onUpdate(set.session_set_id, sessionExerciseId, updates);
-    if (completing) onComplete?.();
-  }, [set, sessionExerciseId, onUpdate, onComplete, distanceInput, digitBuffer, buildUpdates]);
+    // Ticking fills each blank box from last time (like strength rows), so
+    // typing only the time still logs last time's distance.
+    const updates = buildUpdates(distanceInput, digitBuffer, completing && hasPrev ? prevSet : null);
+    if (completing) {
+      // The boxes lock once ticked, and may not get a blur.
+      isFocused.current = null;
+      setDistanceInput(distanceInputText(updates.distance_meters, distanceUnit));
+      setDigitBuffer(secondsToDigits(updates.duration_seconds));
+    }
+    onUpdate(set.session_set_id, sessionExerciseId, { completed: completing, ...updates });
+    if (completing) onComplete?.(sessionExerciseId);
+  }, [set, sessionExerciseId, onUpdate, onComplete, distanceInput, digitBuffer, buildUpdates, hasPrev, prevSet, distanceUnit]);
 
   const isCompleted = set.completed === true;
   const isWarmup = set.is_warmup === true;
@@ -106,7 +135,7 @@ const CardioSetRow = memo(function CardioSetRow({
   const prevHint = [prevDist, prevDur].filter(Boolean).join(" / ") || "—";
 
   const completedBg = isCompleted ? colors.successLight + "80" : "transparent";
-  const inputBg = isCompleted ? colors.successLight : colors.inputBackground;
+  const inputBg = isCompleted ? colors.successLight : colors.surfaceSecondary;
   const inputColor = isCompleted ? colors.success : colors.text;
 
   return (
@@ -125,6 +154,8 @@ const CardioSetRow = memo(function CardioSetRow({
         ]}
         onPress={() => onSetNumberPress(set, sessionExerciseId)}
         hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={`Set ${workingNumber ?? set.set_number} options`}
       >
         <Text
           style={[
@@ -134,23 +165,29 @@ const CardioSetRow = memo(function CardioSetRow({
             isCompleted && { color: colors.success },
           ]}
         >
-          {isWarmup ? "W" : set.set_number}
+          {isWarmup ? "W" : workingNumber ?? set.set_number}
         </Text>
       </Pressable>
 
       {/* Previous hint */}
-      <Text
-        style={[rowStyles.prevHint, { color: colors.textTertiary }]}
-        numberOfLines={1}
+      <Pressable
+        style={rowStyles.prevHintWrap}
+        onPress={() => { if (hasPrev && !isCompleted) copyPrevious(); }}
+        disabled={!hasPrev || isCompleted}
+        accessibilityRole="button"
+        accessibilityLabel={hasPrev ? `Use previous: ${prevHint}` : "No previous set"}
       >
-        {prevHint}
-      </Text>
+        <Text style={[rowStyles.prevHint, { color: colors.textTertiary }]} numberOfLines={1}>
+          {prevHint}
+        </Text>
+      </Pressable>
 
       {/* Distance input */}
       <TextInput
         style={[rowStyles.cell, { backgroundColor: inputBg, color: inputColor }]}
         value={distanceInput}
-        onChangeText={setDistanceInput}
+        onChangeText={(t) => { setDistanceInput(t); reportDraft(t, digitBuffer); }}
+        onFocus={() => { isFocused.current = "distance"; }}
         onBlur={handleDistanceBlur}
         placeholder="0.00"
         placeholderTextColor={colors.textTertiary}
@@ -158,6 +195,7 @@ const CardioSetRow = memo(function CardioSetRow({
         returnKeyType="done"
         editable={!isCompleted}
         selectTextOnFocus
+        accessibilityLabel={`Set ${workingNumber ?? set.set_number} distance in ${distanceUnit}`}
       />
 
       {/* Duration input — digit-shift: type raw digits, always shows h:mm:ss colons as guides */}
@@ -165,12 +203,14 @@ const CardioSetRow = memo(function CardioSetRow({
         style={[rowStyles.cell, { backgroundColor: inputBg, color: inputColor }]}
         value={formatDigits(digitBuffer)}
         onChangeText={handleDurationChange}
+        onFocus={() => { isFocused.current = "duration"; }}
         onBlur={handleDurationBlur}
         placeholder="00:00:00"
         placeholderTextColor={colors.textTertiary}
         keyboardType="number-pad"
         returnKeyType="done"
         editable={!isCompleted}
+        accessibilityLabel={`Set ${workingNumber ?? set.set_number} duration`}
       />
 
       {/* Complete button */}
@@ -183,16 +223,11 @@ const CardioSetRow = memo(function CardioSetRow({
         ]}
         onPress={toggleCompleted}
         hitSlop={6}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: isCompleted }}
+        accessibilityLabel={`Complete set ${workingNumber ?? set.set_number}`}
       >
-        <Text
-          style={{
-            color: isCompleted ? "#fff" : colors.textTertiary,
-            fontSize: 16,
-            fontWeight: "700",
-          }}
-        >
-          ✓
-        </Text>
+        <Ionicons name="checkmark" size={16} color={isCompleted ? "#fff" : colors.textTertiary} />
       </Pressable>
     </View>
   );
@@ -217,7 +252,8 @@ const rowStyles = StyleSheet.create({
     justifyContent: "center",
   },
   badgeText: { fontSize: 13, fontWeight: "700" },
-  prevHint: { flex: 1, fontSize: 12, minWidth: 40 },
+  prevHintWrap: { flex: 1, minWidth: 40, justifyContent: "center", minHeight: 38 },
+  prevHint: { fontSize: 12 },
   cell: {
     width: 72,
     height: 38,
