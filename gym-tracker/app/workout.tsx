@@ -1,5 +1,5 @@
 import { beginPendingSave, endPendingSave, withPendingSaves, type PendingSaves } from "@/utils/pendingSaves";
-import { useEffect, useState, useRef, useMemo, useCallback } from "react";
+import { memo, useEffect, useState, useRef, useMemo, useCallback } from "react";
 import {
   ActivityIndicator, KeyboardAvoidingView, Platform, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View,
@@ -552,6 +552,15 @@ export default function WorkoutScreen() {
       if (numErr) logError("deleteSet.renumber", numErr);
     }
   });
+
+  // Stable for the memoized set rows, so the rest timer's once-a-second
+  // re-render of this screen doesn't re-render every row's swipe wrapper.
+  const deleteSetRef = useRef(deleteSet);
+  deleteSetRef.current = deleteSet;
+  const deleteSetStable = useCallback(
+    (sessionSetId: number, sessionExerciseId: number) => deleteSetRef.current(sessionSetId, sessionExerciseId),
+    [],
+  );
 
   const openSetOptions = useCallback((set: any, sessionExerciseId: number) => {
     setSelectedSet(set);
@@ -1216,38 +1225,26 @@ export default function WorkoutScreen() {
               )}
 
               {/* Set rows — cardio or strength */}
-              {sets.map((set, idx) => (
-                ex.exercise_type === 'cardio' ? (
-                  <SwipeToDelete key={set.session_set_id} label={set.is_warmup ? "Delete warm-up set" : `Delete set ${workingSetNumber(sets, idx)}`} onDelete={() => deleteSet(set.session_set_id, ex.session_exercise_id)}>
-                  <CardioSetRow
+              {sets.map((set, idx) => {
+                const working = workingSetNumber(sets, idx);
+                return (
+                  <SetRowItem
+                    key={set.session_set_id}
                     set={set}
                     sessionExerciseId={ex.session_exercise_id}
-                    onUpdate={updateSet}
-                    onSetNumberPress={openSetOptions}
+                    cardio={ex.exercise_type === "cardio"}
+                    workingNumber={working ?? undefined}
                     prevSet={previousSetFor(prevSets[ex.session_exercise_id], sets, idx)}
-                    onComplete={startRestTimer}
-                    onDraft={setDraft}
-                    distanceUnit={distanceUnit}
-                    workingNumber={workingSetNumber(sets, idx) ?? undefined}
-                  />
-                  </SwipeToDelete>
-                ) : (
-                  <SwipeToDelete key={set.session_set_id} label={set.is_warmup ? "Delete warm-up set" : `Delete set ${workingSetNumber(sets, idx)}`} onDelete={() => deleteSet(set.session_set_id, ex.session_exercise_id)}>
-                  <StrengthSetRow
-                    set={set}
-                    // Working sets count 1, 2, 3 after any warm-ups (W), like Strong.
-                    workingNumber={workingSetNumber(sets, idx) ?? undefined}
-                    sessionExerciseId={ex.session_exercise_id}
-                    onUpdate={updateSet}
-                    onSetNumberPress={openSetOptions}
-                    prevSet={previousSetFor(prevSets[ex.session_exercise_id], sets, idx)}
-                    onComplete={startRestTimer}
-                    onDraft={setDraft}
                     isPR={prSetIds.has(set.session_set_id)}
+                    distanceUnit={distanceUnit}
+                    onUpdate={updateSet}
+                    onSetNumberPress={openSetOptions}
+                    onComplete={startRestTimer}
+                    onDraft={setDraft}
+                    onDelete={deleteSetStable}
                   />
-                  </SwipeToDelete>
-                )
-              ))}
+                );
+              })}
 
               {/* + Add Set — full-width dark button */}
               <Pressable
@@ -1513,6 +1510,60 @@ export default function WorkoutScreen() {
     </KeyboardAvoidingView>
   );
 }
+
+// One set row with its swipe-to-delete wrapper. Memoized with stable props so
+// a keystroke in the notes box or a rest-timer tick doesn't re-render ~30
+// ReanimatedSwipeables.
+const SetRowItem = memo(function SetRowItem({
+  set, sessionExerciseId, cardio, workingNumber, prevSet, isPR, distanceUnit,
+  onUpdate, onSetNumberPress, onComplete, onDraft, onDelete,
+}: {
+  set: any;
+  sessionExerciseId: number;
+  cardio: boolean;
+  workingNumber?: number;
+  prevSet?: any;
+  isPR: boolean;
+  distanceUnit: "km" | "mi";
+  onUpdate: (id: number, exId: number, updates: any) => void;
+  onSetNumberPress: (set: any, sessionExerciseId: number) => void;
+  onComplete: (sessionExerciseId: number) => void;
+  onDraft: (sessionSetId: number, sessionExerciseId: number, updates: Record<string, any>) => void;
+  onDelete: (sessionSetId: number, sessionExerciseId: number) => void;
+}) {
+  const setId = set.session_set_id;
+  const handleDelete = useCallback(() => onDelete(setId, sessionExerciseId), [onDelete, setId, sessionExerciseId]);
+  return (
+    <SwipeToDelete label={set.is_warmup ? "Delete warm-up set" : `Delete set ${workingNumber}`} onDelete={handleDelete}>
+      {cardio ? (
+        <CardioSetRow
+          set={set}
+          sessionExerciseId={sessionExerciseId}
+          onUpdate={onUpdate}
+          onSetNumberPress={onSetNumberPress}
+          prevSet={prevSet}
+          onComplete={onComplete}
+          onDraft={onDraft}
+          distanceUnit={distanceUnit}
+          workingNumber={workingNumber}
+        />
+      ) : (
+        <StrengthSetRow
+          set={set}
+          // Working sets count 1, 2, 3 after any warm-ups (W), like Strong.
+          workingNumber={workingNumber}
+          sessionExerciseId={sessionExerciseId}
+          onUpdate={onUpdate}
+          onSetNumberPress={onSetNumberPress}
+          prevSet={prevSet}
+          onComplete={onComplete}
+          onDraft={onDraft}
+          isPR={isPR}
+        />
+      )}
+    </SwipeToDelete>
+  );
+});
 
 const styles = StyleSheet.create({
   emptyState: { alignItems: "center", paddingTop: 40, paddingBottom: 24, paddingHorizontal: 24, gap: 6 },

@@ -114,6 +114,8 @@ const CardioSetRow = memo(function CardioSetRow({
     // typing only the time still logs last time's distance.
     const updates = buildUpdates(distanceInput, digitBuffer, completing && hasPrev ? prevSet : null);
     if (completing) {
+      // The boxes lock once ticked, and may not get a blur.
+      isFocused.current = null;
       setDistanceInput(distanceInputText(updates.distance_meters, distanceUnit));
       setDigitBuffer(secondsToDigits(updates.duration_seconds));
     }
@@ -193,6 +195,7 @@ const CardioSetRow = memo(function CardioSetRow({
         returnKeyType="done"
         editable={!isCompleted}
         selectTextOnFocus
+        accessibilityLabel={`Set ${workingNumber ?? set.set_number} distance in ${distanceUnit}`}
       />
 
       {/* Duration input — digit-shift: type raw digits, always shows h:mm:ss colons as guides */}
@@ -207,6 +210,7 @@ const CardioSetRow = memo(function CardioSetRow({
         keyboardType="number-pad"
         returnKeyType="done"
         editable={!isCompleted}
+        accessibilityLabel={`Set ${workingNumber ?? set.set_number} duration`}
       />
 
       {/* Complete button */}
