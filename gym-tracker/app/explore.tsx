@@ -151,7 +151,7 @@ export default function ExploreScreen() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: headerTop, borderBottomColor: colors.border }]}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
+        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Back">
           <Ionicons name="arrow-back" size={22} color={colors.text} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: colors.text }]}>Explore</Text>
@@ -211,6 +211,7 @@ export default function ExploreScreen() {
                 key={program.id}
                 style={[styles.card, { backgroundColor: colors.surface }]}
                 onPress={() => openProgram(program)}
+                accessibilityRole="button"
               >
                 {/* Colored label box */}
                 <View style={[styles.labelBox, { backgroundColor: program.labelColor + '22' }]}>
@@ -262,7 +263,7 @@ function ProgramDetail({
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: headerTop, borderBottomColor: colors.border }]}>
-        <Pressable onPress={onBack} hitSlop={8} style={styles.backBtn}>
+        <Pressable onPress={onBack} hitSlop={8} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Back to programs">
           <Ionicons name="arrow-back" size={22} color={colors.text} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>

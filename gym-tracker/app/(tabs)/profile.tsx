@@ -400,7 +400,14 @@ export default function ProfileScreen() {
             { backgroundColor: colors.surface },
             pressed && { opacity: 0.7 },
           ]}
-          onPress={() => router.push("/settings")}
+          onPress={() => {
+            // Edit Profile / Change Username happen there; reload on return
+            // instead of showing the old name for up to 30 s.
+            lastFetchedRef.current = 0;
+            router.push("/settings");
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Settings"
         >
           <Ionicons name="settings-outline" size={20} color={colors.textSecondary} />
         </Pressable>
@@ -645,12 +652,18 @@ export default function ProfileScreen() {
       {/* ── Workout history header + filter ── */}
       <View style={[styles.sectionHeader, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Workouts</Text>
-        {sessions.some((s) => s.hasCardio) && (
+        {/* Keep the chips while a filter is on, or deleting the last cardio
+            workout left "Tap All" with no All chip to tap. */}
+        {(historyFilter !== 'all' || sessions.some((s) => s.hasCardio)) && (
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {(['all', 'strength', 'cardio'] as const).map((f) => (
               <Pressable
                 key={f}
                 onPress={() => setHistoryFilter(f)}
+                accessibilityRole="button"
+                accessibilityLabel={`Show ${f === 'all' ? 'all' : f} workouts`}
+                accessibilityState={{ selected: historyFilter === f }}
+                hitSlop={4}
                 style={{
                   paddingHorizontal: 10,
                   paddingVertical: 5,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -35,7 +35,11 @@ export default function AccountScreen() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Deleting runs several Storage and server calls; without a busy state
+  // the screen looked frozen and Delete could be tapped again.
+  const [deleting, setDeleting] = useState(false);
   const handleDeleteAccount = () => {
+    if (deleting) return;
     showAlert(
       "Delete Account",
       "This will permanently delete your account and all workout data. This cannot be undone.",
@@ -53,7 +57,9 @@ export default function AccountScreen() {
                 text: "Yes, Delete",
                 style: "destructive",
                 onPress: async () => {
+                  setDeleting(true);
                   const { error } = await db.deleteAccount();
+                  setDeleting(false);
                   if (error) showAlert("Couldn't delete account", error);
                   // On success the auth listener sees the sign-out and routes to /auth.
                 },
@@ -90,11 +96,14 @@ export default function AccountScreen() {
         ) : null}
 
         <Pressable
-          style={({ pressed }) => [styles.deleteBtn, pressed && { opacity: 0.6 }]}
+          style={({ pressed }) => [styles.deleteBtn, (pressed || deleting) && { opacity: 0.6 }]}
           onPress={handleDeleteAccount}
+          disabled={deleting}
           accessibilityRole="button"
+          accessibilityState={{ disabled: deleting, busy: deleting }}
         >
-          <Text style={[styles.deleteText, { color: colors.danger }]}>Delete Account</Text>
+          {deleting ? <ActivityIndicator size="small" color={colors.danger} style={{ marginBottom: 4 }} /> : null}
+          <Text style={[styles.deleteText, { color: colors.danger }]}>{deleting ? "Deleting account…" : "Delete Account"}</Text>
         </Pressable>
       </ScrollView>
 

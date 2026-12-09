@@ -1,11 +1,12 @@
 import { memo, useState } from "react";
-import { ActivityIndicator, Image, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ModalShell } from "@/components/SettingsUI";
 import { showAlert } from "@/utils/alert";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { db } from "@/backend/db";
 import { logError } from "@/utils/log";
+import { shareText } from "@/utils/shareText";
 import { useTheme } from "@/theme/ThemeContext";
 import { useUnits, formatVolume } from "@/utils/units";
 import { formatDistance, formatDurationShort } from "@/utils/cardioUtils";
@@ -126,8 +127,9 @@ const WorkoutHistoryCard = memo(function WorkoutHistoryCard({
     return b.reps != null ? `${b.reps} reps` : null;
   };
 
-  const handleShare = async () => {
-    setMenuOpen(false);
+  // Waits for the sheet to close, like Repeat: iOS won't present the
+  // share sheet over one that's still sliding away.
+  const handleShare = () => afterSheetCloses(() => {
     const lines = [
       `💪 ${sessionName}`,
       `📅 ${fullDate(sessionDate)}`,
@@ -147,8 +149,8 @@ const WorkoutHistoryCard = memo(function WorkoutHistoryCard({
       lines.push("", ...exerciseNames.map((n) => `• ${n}`));
     }
     if (notes) lines.push("", `📝 ${notes}`);
-    await Share.share({ message: lines.join("\n") });
-  };
+    shareText(lines.join("\n"), "WorkoutHistoryCard.share");
+  });
 
   const handleEditOpen = () => {
     setMenuOpen(false);

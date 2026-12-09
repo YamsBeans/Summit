@@ -883,7 +883,17 @@ export const db = {
 
       await supabase.auth.signOut().catch(() => {});
       await clearReadCache();
-      await AsyncStorage.clear().catch(() => {});
+      // Wipe this device's data, but keep other accounts' parked offline
+      // changes (sign-out keeps them too) so a shared device doesn't lose them.
+      try {
+        const keys = await AsyncStorage.getAllKeys();
+        const keepPrefix = "@gym_tracker_outbox_parked:";
+        await AsyncStorage.multiRemove(
+          keys.filter((k) => !(k.startsWith(keepPrefix) && k !== `${keepPrefix}${userId}`)),
+        );
+      } catch {
+        await AsyncStorage.clear().catch(() => {});
+      }
       return { error: null };
     } catch (e: any) {
       return { error: e?.message ?? "Failed to delete account" };

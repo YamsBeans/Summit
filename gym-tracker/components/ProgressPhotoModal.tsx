@@ -48,7 +48,7 @@ export default function ProgressPhotoModal({ visible, isUploading, onPhoto, onSk
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onSkip}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={isUploading ? () => {} : onSkip}>
       <Pressable style={styles.overlay} onPress={isUploading ? undefined : onSkip}>
         <Pressable
           style={[styles.sheet, { backgroundColor: colors.surface }]}

@@ -1139,9 +1139,15 @@ export default function WorkoutScreen() {
         automaticallyAdjustKeyboardInsets={true}
       >
         {error && (
-          <View style={[styles.errorBanner, { backgroundColor: colors.dangerLight }]}>
-            <Text style={[styles.errorText, { color: colors.danger }]}>{error}</Text>
-          </View>
+          <Pressable
+            style={[styles.errorBanner, { backgroundColor: colors.dangerLight, flexDirection: "row", alignItems: "center", gap: 8 }]}
+            onPress={() => setError(null)}
+            accessibilityRole="button"
+            accessibilityLabel={`${error}. Dismiss`}
+          >
+            <Text style={[styles.errorText, { color: colors.danger, flex: 1 }]}>{error}</Text>
+            <Ionicons name="close" size={16} color={colors.danger} />
+          </Pressable>
         )}
 
         {exercises.map((ex) => {

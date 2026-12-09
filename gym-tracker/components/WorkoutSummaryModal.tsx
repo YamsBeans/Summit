@@ -1,5 +1,5 @@
-import { Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
-import { logError } from "@/utils/log";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { shareText } from "@/utils/shareText";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useTheme } from "@/theme/ThemeContext";
@@ -90,12 +90,7 @@ export default function WorkoutSummaryModal({ visible, workoutName, summary, dis
         `• ${ex.completedSets} × ${ex.name}: ${bestSetText(ex)}${ex.pr ? " 🏆" : ""}${ex.change && shownDiff(ex.change) > 0 ? ` (${changeText(ex.change)})` : ""}`),
     ];
     if (hasPRs) lines.push("", `🏆 ${summary.prCount} new PR${summary.prCount === 1 ? "" : "s"}`);
-    try {
-      await Share.share({ message: lines.join("\n") });
-    } catch (e) {
-      // Browsers without the Web Share API reject; nothing to do but log.
-      logError("WorkoutSummary.share", e);
-    }
+    await shareText(lines.join("\n"), "WorkoutSummary.share");
   };
 
   return (

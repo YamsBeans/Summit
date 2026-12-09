@@ -77,13 +77,26 @@ export default function RoutineScreen() {
   const isEditingRef = useRef(isEditing);
   isEditingRef.current = isEditing;
 
+  // Once loaded, coming back to the screen refreshes quietly. A full-screen
+  // spinner on every focus lost the scroll position.
+  const loadedRef = useRef(false);
+  // A first load that failed shows Try Again, not an empty routine with an
+  // enabled Start Routine.
+  const [loadFailed, setLoadFailed] = useState(false);
   const loadData = async () => {
-    setLoading(true);
+    if (!loadedRef.current) setLoading(true);
+    setLoadFailed(false);
+    setError(null);
     const [{ data: exData, error: exErr }, { data: routines }] = await Promise.all([
       db.getRoutineExercises(routineId),
       db.getRoutines(),
     ]);
-    if (exErr) { setError(exErr.message); setLoading(false); return; }
+    if (exErr) {
+      setError(exErr.message);
+      if (!loadedRef.current) setLoadFailed(true);
+      setLoading(false);
+      return;
+    }
     // The name and description came only from the route params, so after a
     // rename a web reload showed the old name, and saving the name alone
     // wrote the stale description back. Use the saved routine when we have it.
@@ -105,12 +118,18 @@ export default function RoutineScreen() {
     // A failed read used to show the exercise with no sets, and Add Set then
     // reused set number 1.
     const setsErr = setsResults.find((r: any) => r.error)?.error;
-    if (setsErr) { setError(setsErr.message ?? "Failed to load sets"); setLoading(false); return; }
+    if (setsErr) {
+      setError(setsErr.message ?? "Failed to load sets");
+      if (!loadedRef.current) setLoadFailed(true);
+      setLoading(false);
+      return;
+    }
     const setsMap: Record<number, any[]> = {};
     exs.forEach((ex: any, i: number) => {
       setsMap[ex.routine_exercise_id] = setsResults[i].data ?? [];
     });
     setExerciseSets(setsMap);
+    loadedRef.current = true;
     setLoading(false);
   };
 
@@ -418,6 +437,28 @@ export default function RoutineScreen() {
     );
   }
 
+  if (loadFailed) {
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background, padding: 24 }]}>
+        <Ionicons name="cloud-offline-outline" size={40} color={colors.textTertiary} />
+        <Text style={{ color: colors.text, fontSize: 17, fontWeight: "700", marginTop: 12 }}>Couldn&apos;t load this routine</Text>
+        {error ? (
+          <Text style={{ color: colors.textSecondary, fontSize: 14, marginTop: 6, textAlign: "center" }}>{error}</Text>
+        ) : null}
+        <Pressable
+          onPress={() => loadData()}
+          style={{ marginTop: 20, paddingHorizontal: 28, paddingVertical: 12, borderRadius: 10, backgroundColor: colors.primary }}
+          accessibilityRole="button"
+        >
+          <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>Try Again</Text>
+        </Pressable>
+        <Pressable onPress={() => router.back()} style={{ marginTop: 14 }} accessibilityRole="button">
+          <Text style={{ color: colors.primary, fontWeight: "600" }}>Go back</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
@@ -465,9 +506,17 @@ export default function RoutineScreen() {
         showsVerticalScrollIndicator={false}
       >
         {error && (
-          <View style={[styles.errorBanner, { backgroundColor: colors.dangerLight }]}>
-            <Text style={[styles.errorText, { color: colors.danger }]}>{error}</Text>
-          </View>
+          // Tap to dismiss: a refused edit's message used to stay up after
+          // later edits went through.
+          <Pressable
+            style={[styles.errorBanner, { backgroundColor: colors.dangerLight, flexDirection: "row", alignItems: "center", gap: 8 }]}
+            onPress={() => setError(null)}
+            accessibilityRole="button"
+            accessibilityLabel={`${error}. Dismiss`}
+          >
+            <Text style={[styles.errorText, { color: colors.danger, flex: 1 }]}>{error}</Text>
+            <Ionicons name="close" size={16} color={colors.danger} />
+          </Pressable>
         )}
 
         {/* ── Edit mode: name + description inputs ── */}

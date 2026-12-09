@@ -504,7 +504,7 @@ export default function SettingsScreen() {
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
       {/* Header */}
       <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 14, backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
-        <Pressable style={{ width: 40 }} onPress={() => router.back()}>
+        <Pressable style={{ width: 40 }} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
           <Ionicons name="chevron-back" size={26} color={colors.primary} />
         </Pressable>
         <Text style={{ flex: 1, fontSize: 17, fontWeight: "600", color: colors.text, textAlign: "center" }}>Settings</Text>
