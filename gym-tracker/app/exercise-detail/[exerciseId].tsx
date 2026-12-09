@@ -15,7 +15,7 @@ import { buildRepRecords } from "@/utils/repRecords";
 import { workingSetNumber } from "@/utils/setNumbers";
 import exercisesData from "@/assets/data/exercises.json";
 import { mergeSameSession } from "@/utils/exerciseHistory";
-import { progressPoints, type ProgressMetric, type ProgressPoint } from "@/utils/progressPoints";
+import { availableRanges, pointsInRange, progressPoints, rangeChange, type ChartRange, type ProgressMetric, type ProgressPoint } from "@/utils/progressPoints";
 
 type HistorySet = {
   weight: number | null; reps: number | null; completed: boolean; is_warmup?: boolean | null;
@@ -68,6 +68,7 @@ export default function ExerciseDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [pr, setPr] = useState<{ weight: number | null; volume: number | null }>({ weight: null, volume: null });
   const [metric, setMetric] = useState<ChartMetric>("weight");
+  const [range, setRange] = useState<ChartRange>("All");
   // Long histories scroll sideways; open on the newest sessions (like
   // Strong) instead of the oldest.
   const [chartBoxWidth, setChartBoxWidth] = useState(320);
@@ -117,7 +118,15 @@ export default function ExerciseDetailScreen() {
     };
   }, [history, pr]);
 
-  const points = useMemo(() => progressPoints(history, metric), [history, metric]);
+  // Range chips are offered from the workout dates, so they don't come and
+  // go when switching metric.
+  const ranges = useMemo(
+    () => availableRanges(history.map((h) => ({ date: h.session_date.slice(0, 10) }))),
+    [history],
+  );
+  const activeRange: ChartRange = ranges.includes(range) ? range : "All";
+  const allPoints = useMemo(() => progressPoints(history, metric), [history, metric]);
+  const points = useMemo(() => pointsInRange(allPoints, activeRange), [allPoints, activeRange]);
   const chartData = useMemo(() => points.map((p) => {
     const v = toDisplay(p.value) ?? p.value;
     return {
@@ -251,7 +260,7 @@ export default function ExerciseDetailScreen() {
                 // newest session, which pushed the axis labels off screen.
                 <View onLayout={(e) => setChartBoxWidth(e.nativeEvent.layout.width)}>
                   <LineChart
-                    key={metric}
+                    key={`${metric}-${activeRange}`}
                     data={chartData}
                     width={chartWidth}
                     yAxisLabelWidth={Y_LABEL_WIDTH}
@@ -299,11 +308,22 @@ export default function ExerciseDetailScreen() {
                 </View>
               ) : (
                 <Text style={{ color: colors.textSecondary, fontSize: 13, textAlign: "center", paddingVertical: 24 }}>
-                  {metric === "e1rm"
+                  {allPoints.length >= 2
+                    ? `Fewer than 2 workouts in the last ${RANGE_WORDS[activeRange]}. Try a longer range.`
+                    : metric === "e1rm"
                     ? "Log sets of 1–12 reps to estimate your 1RM."
                     : "Not enough weighted sets to chart yet."}
                 </Text>
               )}
+              {ranges.length > 1 ? (
+                <RangeBar
+                  ranges={ranges}
+                  active={activeRange}
+                  onChange={(r) => { setFocused(null); setRange(r); }}
+                  change={rangeChange(points)}
+                  metric={metric}
+                />
+              ) : null}
             </View>
           ) : history.length === 1 ? (
             <View style={{ backgroundColor: colors.surface, borderRadius: 12, padding: 16, borderWidth: 1, borderColor: colors.border, alignItems: "center", marginBottom: 20 }}>
@@ -439,6 +459,61 @@ function readoutDate(date: string) {
     weekday: "short", month: "short", day: "numeric",
     ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}),
   });
+}
+
+const RANGE_WORDS: Record<ChartRange, string> = { "3M": "3 months", "6M": "6 months", "1Y": "year", All: "" };
+
+// Range chips under the chart (like Hevy's 3 months / year / all time), with
+// the change across the range on the left: "▲ 20 lbs in 3 months".
+function RangeBar({ ranges, active, onChange, change, metric }: {
+  ranges: ChartRange[];
+  active: ChartRange;
+  onChange: (r: ChartRange) => void;
+  change: number | null;
+  metric: ProgressMetric;
+}) {
+  const { colors } = useTheme();
+  const { toDisplay, label: unit } = useUnits();
+  let changeText: string | null = null;
+  if (change != null) {
+    const raw = toDisplay(Math.abs(change)) ?? Math.abs(change);
+    const amount = metric === "volume" ? formatVolume(raw) : String(Math.round(raw * 10) / 10);
+    const span = active === "All" ? "all time" : active === "1Y" ? "in a year" : `in ${RANGE_WORDS[active]}`;
+    changeText = Math.round(raw * 10) === 0
+      ? `No change ${active === "All" ? "overall" : span}`
+      : `${change > 0 ? "▲" : "▼"} ${amount} ${unit} ${span}`;
+  }
+  const up = change != null && change > 0;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", marginTop: 12, gap: 8 }}>
+      <Text
+        style={{ flex: 1, fontSize: 12, fontWeight: "700", color: up ? colors.success : colors.textSecondary }}
+        numberOfLines={1}
+      >
+        {changeText ?? ""}
+      </Text>
+      <View style={{ flexDirection: "row", backgroundColor: colors.surfaceSecondary, borderRadius: 8, padding: 2 }}>
+        {ranges.map((r) => (
+          <Pressable
+            key={r}
+            onPress={() => onChange(r)}
+            hitSlop={4}
+            style={{
+              paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6,
+              backgroundColor: active === r ? colors.surface : "transparent",
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={r === "All" ? "All time" : `Last ${RANGE_WORDS[r]}`}
+            accessibilityState={{ selected: active === r }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: "700", color: active === r ? colors.text : colors.textSecondary }}>
+              {r}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
 }
 
 // The workout behind the tapped (or newest) chart point: its value, the set

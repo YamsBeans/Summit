@@ -58,3 +58,47 @@ export function progressPoints(history: { session_date: string; sets: PSet[] }[]
   }
   return out;
 }
+
+// ─── Time range (like Hevy's "Last 3 months / Year / All time") ──────────────
+
+export type ChartRange = "3M" | "6M" | "1Y" | "All";
+export const CHART_RANGES: ChartRange[] = ["3M", "6M", "1Y", "All"];
+const RANGE_MONTHS: Record<Exclude<ChartRange, "All">, number> = { "3M": 3, "6M": 6, "1Y": 12 };
+
+function ymd(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** First date (YYYY-MM-DD, local) inside the range, or null for All. */
+export function rangeStart(range: ChartRange, today: Date = new Date()): string | null {
+  if (range === "All") return null;
+  const d = new Date(today.getFullYear(), today.getMonth() - RANGE_MONTHS[range], today.getDate());
+  // Mar 31 minus 1 month rolls over to Mar 3; clamp to the month's last day.
+  if (d.getDate() !== today.getDate()) d.setDate(0);
+  return ymd(d);
+}
+
+export function pointsInRange<T extends { date: string }>(points: T[], range: ChartRange, today?: Date): T[] {
+  const start = rangeStart(range, today);
+  return start == null ? points : points.filter((p) => p.date >= start);
+}
+
+/**
+ * Ranges worth offering: each one that hides at least one older point, plus
+ * All. A history that fits in 3 months gets no chips at all (just All).
+ */
+export function availableRanges(points: { date: string }[], today?: Date): ChartRange[] {
+  if (points.length === 0) return ["All"];
+  const oldest = points.reduce((m, p) => (p.date < m ? p.date : m), points[0].date);
+  const out = CHART_RANGES.filter((r) => {
+    const start = rangeStart(r, today);
+    return start == null || oldest < start;
+  });
+  return out;
+}
+
+/** Change from the first to the last point, for "▲ 20 lbs in 3 months". */
+export function rangeChange(points: { value: number }[]): number | null {
+  if (points.length < 2) return null;
+  return points[points.length - 1].value - points[0].value;
+}
