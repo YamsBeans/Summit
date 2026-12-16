@@ -53,3 +53,21 @@ describe("nextUpRoutineId", () => {
     expect(nextUpRoutineId([1, 2], { 1: "2026-11-11", 2: "2026-11-11" }, now)).toBeNull();
   });
 });
+
+describe("lastAdHocWorkout", () => {
+  const { lastAdHocWorkout } = jest.requireActual("../utils/lastDone");
+  it("returns the newest workout when it wasn't from a routine", () => {
+    expect(lastAdHocWorkout([
+      { session_id: 1, session_date: "2026-11-02", start_time: "18:00:00", routine_id: null },
+      { session_id: 3, session_date: "2026-11-04", start_time: "07:00:00", routine_id: null },
+      { session_id: 2, session_date: "2026-11-04", start_time: "06:00:00", routine_id: 9 },
+    ])?.session_id).toBe(3);
+  });
+  it("is null when the newest came from a routine, or there are none", () => {
+    expect(lastAdHocWorkout([
+      { session_id: 1, session_date: "2026-11-02", routine_id: null },
+      { session_id: 2, session_date: "2026-11-04", routine_id: 5 },
+    ])).toBeNull();
+    expect(lastAdHocWorkout([])).toBeNull();
+  });
+});

@@ -7,13 +7,13 @@ import { useFocusEffect, useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { db } from "@/backend/db";
 import { useConnectionMode } from "@/utils/useConnectionMode";
-import { formatLastDone, lastDoneByRoutine, nextUpRoutineId } from "@/utils/lastDone";
+import { formatLastDone, lastAdHocWorkout, lastDoneByRoutine, nextUpRoutineId } from "@/utils/lastDone";
 import { useTheme } from "@/theme/ThemeContext";
 import { useHeaderTop } from "@/utils/useHeaderTop";
 import { useGuardedPress } from "@/utils/pressGuard";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useActiveWorkout } from "@/utils/ActiveWorkoutContext";
-import { duplicateRoutine } from "@/utils/repeatWorkout";
+import { duplicateRoutine, repeatWorkout } from "@/utils/repeatWorkout";
 import { defaultWorkoutName } from "@/utils/workoutName";
 
 
@@ -46,11 +46,24 @@ async function loadRoutinePreviews(list: any[]): Promise<Record<number, string[]
 
 // "Bench Press · Squat · Row +2 more"
 // When each routine was last finished, from workout history (cached offline).
-async function loadLastDone(): Promise<Record<number, string>> {
+type LastWorkout = { sessionId: number; name: string; date: string; exercises: string[] };
+
+async function loadLastDone(): Promise<{ lastDone: Record<number, string>; last: LastWorkout | null }> {
   const { data: { user } } = await db.getUser();
-  if (!user) return {};
+  if (!user) return { lastDone: {}, last: null };
   const { data } = await db.getWorkoutSessions(user.id);
-  return lastDoneByRoutine(data ?? []);
+  const sessions = data ?? [];
+  const lastDone = lastDoneByRoutine(sessions);
+  const s = lastAdHocWorkout(sessions as any[]);
+  if (!s) return { lastDone, last: null };
+  const { data: exs } = await db.getSessionExercises(s.session_id).catch(() => ({ data: [] as any[] }));
+  const names = [...(exs ?? [])]
+    .sort((a: any, b: any) => a.exercise_order - b.exercise_order)
+    .map((e: any) => e.exercise_name as string)
+    .filter((n: string, i: number, all: string[]) => all.indexOf(n) === i);
+  // An empty workout has nothing to repeat.
+  if (names.length === 0) return { lastDone, last: null };
+  return { lastDone, last: { sessionId: s.session_id, name: s.session_name || "Workout", date: s.session_date.slice(0, 10), exercises: names } };
 }
 
 function exercisePreview(names: string[], shown = 3): string {
@@ -83,6 +96,9 @@ export default function WorkoutsScreen() {
   const { activeWorkout, minimizeWorkout } = useActiveWorkout();
   const [showInProgress, setShowInProgress] = useState(false);
   const [startingEmpty, setStartingEmpty] = useState(false);
+  const [repeatingLast, setRepeatingLast] = useState(false);
+  // The newest workout, when it wasn't a routine: "Last workout · Repeat".
+  const [lastWorkout, setLastWorkout] = useState<LastWorkout | null>(null);
   // One flag for every Start button: Quick Start and a routine's Start each
   // had their own guard, so tapping both on a slow network made two workouts.
   const startingRef = useRef(false);
@@ -152,7 +168,11 @@ export default function WorkoutsScreen() {
         .then((p) => { if (run === previewRun.current) setRoutinePreviews(p); })
         .catch(() => {});
       loadLastDone()
-        .then((l) => { if (run === previewRun.current) setLastDone(l); })
+        .then((l) => {
+          if (run !== previewRun.current) return;
+          setLastDone(l.lastDone);
+          setLastWorkout(l.last);
+        })
         .catch(() => {});
     }
     setLoadingRoutines(false);
@@ -196,6 +216,29 @@ export default function WorkoutsScreen() {
     } finally {
       startingRef.current = false;
       setStartingEmpty(false);
+    }
+  }, 1000);
+
+  // Repeat the last workout (like Strong/Hevy): same exercises and set
+  // count, with last time's numbers in the PREVIOUS column.
+  const handleRepeatLast = useGuardedPress(async () => {
+    if (activeWorkout) { setShowInProgress(true); return; }
+    if (!lastWorkout || startingRef.current) return;
+    startingRef.current = true;
+    setError(null);
+    setRepeatingLast(true);
+    try {
+      const { data: { user } } = await db.getUser();
+      if (!user) { setError("Not authenticated"); return; }
+      if (await foundUnfinished(user.id)) return;
+      const res = await repeatWorkout(db, lastWorkout.sessionId, user.id);
+      if ("error" in res) { setError(res.error); return; }
+      router.push({ pathname: "/workout", params: { sessionId: String(res.sessionId) } });
+    } catch (e: any) {
+      setError(e?.message ?? "Could not start workout");
+    } finally {
+      startingRef.current = false;
+      setRepeatingLast(false);
     }
   }, 1000);
 
@@ -349,7 +392,7 @@ export default function WorkoutsScreen() {
               { backgroundColor: activeWorkout ? colors.success : colors.primary },
               (pressed || startingEmpty) && { opacity: 0.75 },
             ]}
-            disabled={startingEmpty || startingId !== null}
+            disabled={startingEmpty || repeatingLast || startingId !== null}
             onPress={activeWorkout ? resumeActive : handleStartEmpty}
             accessibilityRole="button"
             accessibilityLabel={activeWorkout ? `Resume ${activeWorkout.sessionName}` : "Start an empty workout"}
@@ -361,6 +404,35 @@ export default function WorkoutsScreen() {
                 : startingEmpty ? "Starting…" : "Start Empty Workout"}
             </Text>
           </Pressable>
+
+          {lastWorkout && !activeWorkout && (
+            <View style={[styles.lastCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.lastLabel, { color: colors.textTertiary }]} numberOfLines={1}>
+                  LAST WORKOUT · {formatLastDone(lastWorkout.date).toUpperCase()}
+                </Text>
+                <Text style={[styles.lastName, { color: colors.text }]} numberOfLines={1}>{lastWorkout.name}</Text>
+                <Text style={[styles.lastPreview, { color: colors.textSecondary }]} numberOfLines={1}>
+                  {exercisePreview(lastWorkout.exercises)}
+                </Text>
+              </View>
+              <Pressable
+                onPress={handleRepeatLast}
+                disabled={repeatingLast || startingEmpty || startingId !== null}
+                style={({ pressed }) => [
+                  styles.repeatBtn,
+                  { backgroundColor: colors.primaryLight },
+                  (pressed || repeatingLast) && { opacity: 0.7 },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Repeat ${lastWorkout.name}`}
+                accessibilityState={{ disabled: repeatingLast || startingEmpty || startingId !== null, busy: repeatingLast }}
+              >
+                <Ionicons name="repeat" size={16} color={colors.primary} />
+                <Text style={[styles.repeatText, { color: colors.primary }]}>{repeatingLast ? "Starting…" : "Repeat"}</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
 
         {/* ── Create routine form ── */}
@@ -524,14 +596,14 @@ export default function WorkoutsScreen() {
                     { backgroundColor: colors.primary },
                     startingId === item.routine_id && { opacity: 0.6 },
                   ]}
-                  disabled={startingId !== null || startingEmpty}
+                  disabled={startingId !== null || startingEmpty || repeatingLast}
                   onPress={(e) => {
                     e.stopPropagation();
                     handleStartWorkout(item.routine_id);
                   }}
                   accessibilityRole="button"
                   accessibilityLabel={`Start ${item.routine_name}`}
-                  accessibilityState={{ disabled: startingId !== null || startingEmpty, busy: startingId === item.routine_id }}
+                  accessibilityState={{ disabled: startingId !== null || startingEmpty || repeatingLast, busy: startingId === item.routine_id }}
                 >
                   <Ionicons name="play" size={14} color="#fff" style={{ marginRight: 6 }} />
                   <Text style={styles.startBtnText}>
@@ -696,6 +768,15 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   quickStartText: { color: "#fff", fontSize: 16, fontWeight: "700" },
+  lastCard: {
+    flexDirection: "row", alignItems: "center", gap: 12, marginTop: 10,
+    paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth,
+  },
+  lastLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
+  lastName: { fontSize: 16, fontWeight: "700", marginTop: 2 },
+  lastPreview: { fontSize: 13, marginTop: 2 },
+  repeatBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10 },
+  repeatText: { fontSize: 14, fontWeight: "700" },
 
   sectionRow: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 10 },
   sectionTitle: { fontSize: 17, fontWeight: "700" },

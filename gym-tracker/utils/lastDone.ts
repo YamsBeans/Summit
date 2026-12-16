@@ -54,3 +54,21 @@ export function nextUpRoutineId(
   for (const id of active) if (lastDone[id] < lastDone[best]) best = id;
   return lastDone[best] >= today ? null : best;
 }
+
+type SessionLike = { session_id: number; session_date: string; start_time?: string | null; routine_id?: number | null; session_name?: string | null };
+
+/**
+ * The workout for Home's "Last workout · Repeat" card: the newest finished
+ * workout, but only when it wasn't started from a routine (routine users
+ * already have Start and "Up next" on the routine card). Null otherwise.
+ */
+export function lastAdHocWorkout<S extends SessionLike>(sessions: S[]): S | null {
+  let newest: S | null = null;
+  for (const s of sessions) {
+    if (!newest) { newest = s; continue; }
+    const a = `${s.session_date.slice(0, 10)} ${s.start_time ?? ""}`;
+    const b = `${newest.session_date.slice(0, 10)} ${newest.start_time ?? ""}`;
+    if (a > b || (a === b && s.session_id > newest.session_id)) newest = s;
+  }
+  return newest && newest.routine_id == null ? newest : null;
+}
