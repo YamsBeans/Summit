@@ -971,7 +971,8 @@ const CardioTemplateSetRow = memo(function CardioTemplateSetRow({
   }, [distance, shownDistance, distanceUnit, set.target_distance_meters, set.routine_set_id, routineExerciseId, onUpdate]);
 
   const handleDurationChange = useCallback((text: string) => {
-    setDigitBuffer(text.replace(/\D/g, "").slice(0, 6));
+    // Drop display padding zeros so backspace can empty the box ("0:00").
+    setDigitBuffer(text.replace(/\D/g, "").replace(/^0+/, "").slice(0, 6));
   }, []);
 
   const handleDurationBlur = useCallback(() => {

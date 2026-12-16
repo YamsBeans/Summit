@@ -1135,7 +1135,7 @@ function CardioEditInputs({
       <TextInput
         style={inputStyle}
         value={formatDigits(digits)}
-        onChangeText={(t) => setDigits(t.replace(/\D/g, "").slice(0, 6))}
+        onChangeText={(t) => setDigits(t.replace(/\D/g, "").replace(/^0+/, "").slice(0, 6))}
         onBlur={commit}
         placeholder="00:00:00"
         placeholderTextColor={colors.textTertiary}

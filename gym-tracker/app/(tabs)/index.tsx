@@ -145,10 +145,21 @@ export default function WorkoutsScreen() {
     [routines, lastDone],
   );
   const previewRun = useRef(0);
+  const lastDoneRun = useRef(0);
 
   const loadRoutines = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoadingRoutines(true);
     setError(null);
+    // History (Up next, Last workout) loads on its own, so a failed routines
+    // read doesn't leave a stale card for a workout deleted since.
+    const lastRun = ++lastDoneRun.current;
+    loadLastDone()
+      .then((l) => {
+        if (lastRun !== lastDoneRun.current) return;
+        setLastDone(l.lastDone);
+        setLastWorkout(l.last);
+      })
+      .catch(() => { if (lastRun === lastDoneRun.current) setLastWorkout(null); });
     let result: Awaited<ReturnType<typeof db.getRoutines>>;
     try {
       result = await db.getRoutines();
@@ -166,13 +177,6 @@ export default function WorkoutsScreen() {
       const run = ++previewRun.current;
       loadRoutinePreviews(sorted)
         .then((p) => { if (run === previewRun.current) setRoutinePreviews(p); })
-        .catch(() => {});
-      loadLastDone()
-        .then((l) => {
-          if (run !== previewRun.current) return;
-          setLastDone(l.lastDone);
-          setLastWorkout(l.last);
-        })
         .catch(() => {});
     }
     setLoadingRoutines(false);
@@ -409,7 +413,7 @@ export default function WorkoutsScreen() {
             <View style={[styles.lastCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.lastLabel, { color: colors.textTertiary }]} numberOfLines={1}>
-                  LAST WORKOUT · {formatLastDone(lastWorkout.date).toUpperCase()}
+                  LAST WORKOUT · {formatLastDone(lastWorkout.date).replace(/^on /, "").toUpperCase()}
                 </Text>
                 <Text style={[styles.lastName, { color: colors.text }]} numberOfLines={1}>{lastWorkout.name}</Text>
                 <Text style={[styles.lastPreview, { color: colors.textSecondary }]} numberOfLines={1}>

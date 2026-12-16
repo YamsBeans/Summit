@@ -5,9 +5,10 @@ type SetRow = { weight: number | null; reps?: number | null; completed?: boolean
 /**
  * How many exercises in each workout beat their heaviest weight or their
  * best single-workout volume from every earlier workout, for the trophy on
- * history cards (like Hevy's feed). Same rule as Workout Complete, which
- * also announces volume PRs; the card used to count weight only, so a
- * "1 new PR · Volume" workout showed no trophy in history. Works
+ * history cards (like Hevy's feed). Strength exercises only: the same
+ * weight/volume rule as Workout Complete, which also announces volume PRs
+ * (the card used to count weight only, so a "1 new PR · Volume" workout
+ * showed no trophy). Cardio PRs aren't counted here yet. Works
  * from history alone, so editing or deleting an old workout updates it. An
  * exercise's first workout sets the baseline and isn't counted, matching
  * Workout Complete and the live trophy.
