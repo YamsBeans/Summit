@@ -23,6 +23,7 @@ import { bestOfRecords, strengthRecordDateFromHistory, strengthRecordFromHistory
 import { matchRoutineExercises, matchRoutineSets } from "@/utils/routineMatch";
 import { fetchAllPages, fetchInChunks } from "./paging";
 import { groupInstances, instanceNotes } from "@/utils/previousInstances";
+import { imageUploadBody } from "@/utils/uploadBody";
 import { cachedRead, clearReadCache, isNetworkError, readCache, writeCache, writeCacheMany } from "./readCache";
 import {
   OutboxOp,
@@ -740,16 +741,11 @@ export const db = {
   uploadAvatar: async (userId: string, uri: string): Promise<{ url: string | null; error: string | null }> => {
     if (!shouldUseSupabase()) return { url: null, error: "Requires internet connection" };
     try {
-      const ext = (uri.split(".").pop()?.split("?")[0]?.toLowerCase()) ?? "jpg";
-      const mimeType = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : "image/jpeg";
-      const path = `${userId}/avatar.${ext}`;
-      // Use FormData instead of fetch().blob() — fetch() on local file:// / content://
-      // URIs is unreliable on Android and often returns an empty blob.
-      const formData = new FormData();
-      formData.append("file", { uri, name: `avatar.${ext}`, type: mimeType } as any);
+      const { body, kind } = await imageUploadBody(uri, "avatar");
+      const path = `${userId}/avatar.${kind.ext}`;
       const { error: uploadError } = await supabase.storage
         .from("avatars")
-        .upload(path, formData, { upsert: true, contentType: mimeType });
+        .upload(path, body, { upsert: true, contentType: kind.mimeType });
       if (uploadError) return { url: null, error: uploadError.message };
       const { data } = supabase.storage.from("avatars").getPublicUrl(path);
       // Bust cache by appending a timestamp
@@ -762,14 +758,11 @@ export const db = {
   uploadProgressPhoto: async (userId: string, sessionId: number, uri: string): Promise<{ url: string | null; error: string | null }> => {
     if (!shouldUseSupabase()) return { url: null, error: "Requires internet connection" };
     try {
-      const ext = (uri.split(".").pop()?.split("?")[0]?.toLowerCase()) ?? "jpg";
-      const mimeType = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : "image/jpeg";
-      const path = `${userId}/${sessionId}.${ext}`;
-      const formData = new FormData();
-      formData.append("file", { uri, name: `progress.${ext}`, type: mimeType } as any);
+      const { body, kind } = await imageUploadBody(uri, "progress");
+      const path = `${userId}/${sessionId}.${kind.ext}`;
       const { error: uploadError } = await supabase.storage
         .from("progress-photos")
-        .upload(path, formData, { upsert: true, contentType: mimeType });
+        .upload(path, body, { upsert: true, contentType: kind.mimeType });
       if (uploadError) return { url: null, error: uploadError.message };
       // Progress photos are private. Save the storage path (not a public link);
       // getProgressPhotoUrl turns it into a short-lived signed link for display.
