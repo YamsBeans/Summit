@@ -41,6 +41,7 @@ import ElapsedTime from "@/components/ElapsedTime";
 import { lastTimeForSummary, previousBySessionExercise, previousForInstance, previousNoteBySessionExercise } from "@/utils/previousInstances";
 import { formatDistance, formatDurationShort } from "@/utils/cardioUtils";
 import { sessionIsGone } from "@/utils/sessionGone";
+import { goBack } from "@/utils/nav";
 
 
 export default function WorkoutScreen() {
@@ -105,7 +106,7 @@ export default function WorkoutScreen() {
     flushDraftsRef.current();
     minimizeWorkout(session.session_id, session.session_name, startTimestamp.current);
     isMinimizingRef.current = true;
-    router.back();
+    goBack(router);
   }, [session, minimizeWorkout, router]);
 
   // Intercept back swipe — minimize instead of popping
@@ -744,12 +745,12 @@ export default function WorkoutScreen() {
 
   const handleSummaryDone = useCallback(() => {
     setSummary(null);
-    router.back();
+    goBack(router);
   }, [router]);
 
   const handleProgressPhoto = useCallback(async (uri: string) => {
     const sessionId = finishedSessionId.current;
-    if (!sessionId) { setShowPhotoModal(false); router.back(); return; }
+    if (!sessionId) { setShowPhotoModal(false); goBack(router); return; }
     setPhotoUploading(true);
     try {
       const { data: userData } = await db.getUser();
@@ -759,7 +760,7 @@ export default function WorkoutScreen() {
         if (uploadError) {
           setPhotoUploading(false);
           setShowPhotoModal(false);
-          showAlert("Photo Upload Failed", uploadError, [{ text: "OK", onPress: () => router.back() }]);
+          showAlert("Photo Upload Failed", uploadError, [{ text: "OK", onPress: () => goBack(router) }]);
           return;
         }
         if (url) {
@@ -767,7 +768,7 @@ export default function WorkoutScreen() {
           if (saveError) {
             setPhotoUploading(false);
             setShowPhotoModal(false);
-            showAlert("Photo Save Failed", saveError.message ?? "Could not link photo to workout.", [{ text: "OK", onPress: () => router.back() }]);
+            showAlert("Photo Save Failed", saveError.message ?? "Could not link photo to workout.", [{ text: "OK", onPress: () => goBack(router) }]);
             return;
           }
         }
@@ -778,7 +779,7 @@ export default function WorkoutScreen() {
     } catch (e) { logError("handleProgressPhoto", e); }
     setPhotoUploading(false);
     setShowPhotoModal(false);
-    router.back();
+    goBack(router);
   }, [router]);
 
   const discardWorkout = useGuardedPress(() => {
@@ -801,7 +802,7 @@ export default function WorkoutScreen() {
     cancelRestDoneNotification();
     clearActiveWorkout();
     isMinimizingRef.current = true;
-    router.back();
+    goBack(router);
   }, [session, clearActiveWorkout, router, skipRest]);
 
   const openExerciseOptions = useCallback((ex: any) => {
@@ -1041,7 +1042,7 @@ export default function WorkoutScreen() {
         >
           <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>Try Again</Text>
         </Pressable>
-        <Pressable onPress={() => router.back()} style={{ marginTop: 14 }} accessibilityRole="button">
+        <Pressable onPress={() => goBack(router)} style={{ marginTop: 14 }} accessibilityRole="button">
           <Text style={{ color: colors.primary, fontWeight: "600" }}>Go back</Text>
         </Pressable>
       </View>
@@ -1052,7 +1053,7 @@ export default function WorkoutScreen() {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
         <Text style={{ color: colors.text }}>Session not found</Text>
-        <Pressable onPress={() => router.back()} style={{ marginTop: 12 }}>
+        <Pressable onPress={() => goBack(router)} style={{ marginTop: 12 }}>
           <Text style={{ color: colors.primary, fontWeight: "600" }}>Go back</Text>
         </Pressable>
       </View>
@@ -1511,7 +1512,7 @@ export default function WorkoutScreen() {
         visible={showPhotoModal}
         isUploading={photoUploading}
         onPhoto={handleProgressPhoto}
-        onSkip={() => { setShowPhotoModal(false); router.back(); }}
+        onSkip={() => { setShowPhotoModal(false); goBack(router); }}
       />
     </KeyboardAvoidingView>
   );

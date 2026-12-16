@@ -7,6 +7,7 @@ import { db } from "@/backend/db";
 import { useTheme } from "@/theme/ThemeContext";
 import { showAlert } from "@/utils/alert";
 import { ModalShell, SettingItem, SettingSection } from "@/components/SettingsUI";
+import { goBack } from "@/utils/nav";
 
 // Account settings (modelled on Hevy's Account page): username, email,
 // password, and Delete Account kept apart at the bottom.
@@ -75,7 +76,7 @@ export default function AccountScreen() {
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <Pressable style={{ width: 40 }} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable style={{ width: 40 }} onPress={() => goBack(router, "/settings")} accessibilityRole="button" accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={26} color={colors.primary} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: colors.text }]}>Account Settings</Text>

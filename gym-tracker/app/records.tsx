@@ -9,6 +9,7 @@ import { useHeaderTop } from "@/utils/useHeaderTop";
 import { useDistanceUnit, useUnits, formatVolume } from "@/utils/units";
 import { formatDistance, formatDurationShort, formatPaceIn } from "@/utils/cardioUtils";
 import { buildRecordRows, RecordRow } from "@/utils/records";
+import { goBack } from "@/utils/nav";
 
 // Every personal record in one list (like Strong's "Records"), newest first
 // or by name, with a search box. Tap one for the exercise's history.
@@ -79,7 +80,7 @@ export default function RecordsScreen() {
         borderBottomWidth: 1, borderBottomColor: colors.border,
         backgroundColor: colors.headerBackground,
       }}>
-        <Pressable style={{ width: 40 }} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable style={{ width: 40 }} onPress={() => goBack(router, "/profile")} accessibilityRole="button" accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={28} color={colors.primary} />
         </Pressable>
         <Text style={{ flex: 1, fontSize: 17, fontWeight: "700", color: colors.text, textAlign: "center" }}>

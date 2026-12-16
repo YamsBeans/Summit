@@ -20,6 +20,7 @@ import { logError } from "@/utils/log";
 import { showAlert } from "@/utils/alert";
 import { loadBarWeight, usesBarbell, warmupPlan } from "@/utils/warmups";
 import { digitsToSeconds, formatDigits, formatDistance, formatDuration, kmToMeters, metersToDisplay, milesToMeters, secondsToDigits } from "@/utils/cardioUtils";
+import { goBack } from "@/utils/nav";
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
@@ -156,7 +157,7 @@ export default function RoutineScreen() {
 
   const exitEditMode = () => {
     if (modeParam === "edit") {
-      router.back();
+      goBack(router);
     } else {
       // Revert unsaved name/desc changes and return to view
       setEditableName(displayName);
@@ -424,7 +425,7 @@ export default function RoutineScreen() {
     setShowDeleteRoutine(false);
     const { error: err } = await db.deleteRoutine(routineId);
     if (err) { setError(err.message); return; }
-    router.back();
+    goBack(router);
   });
 
   // ─── Loading ───────────────────────────────────────────────────────────────
@@ -452,7 +453,7 @@ export default function RoutineScreen() {
         >
           <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>Try Again</Text>
         </Pressable>
-        <Pressable onPress={() => router.back()} style={{ marginTop: 14 }} accessibilityRole="button">
+        <Pressable onPress={() => goBack(router)} style={{ marginTop: 14 }} accessibilityRole="button">
           <Text style={{ color: colors.primary, fontWeight: "600" }}>Go back</Text>
         </Pressable>
       </View>
@@ -484,7 +485,7 @@ export default function RoutineScreen() {
         </View>
       ) : (
         <View style={[styles.header, { paddingTop: headerTop, backgroundColor: colors.background, borderBottomColor: colors.border }]}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={styles.headerBack} accessibilityRole="button" accessibilityLabel="Close">
+          <Pressable onPress={() => goBack(router)} hitSlop={8} style={styles.headerBack} accessibilityRole="button" accessibilityLabel="Close">
             <Ionicons name="chevron-down" size={22} color={colors.textSecondary} />
           </Pressable>
           <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>

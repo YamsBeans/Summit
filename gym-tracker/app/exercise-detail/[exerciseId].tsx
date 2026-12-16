@@ -16,6 +16,7 @@ import { workingSetNumber } from "@/utils/setNumbers";
 import exercisesData from "@/assets/data/exercises.json";
 import { mergeSameSession } from "@/utils/exerciseHistory";
 import { availableRanges, pointsInRange, progressPoints, rangeChange, type ChartRange, type ProgressMetric, type ProgressPoint } from "@/utils/progressPoints";
+import { goBack } from "@/utils/nav";
 
 type HistorySet = {
   weight: number | null; reps: number | null; completed: boolean; is_warmup?: boolean | null;
@@ -171,7 +172,7 @@ export default function ExerciseDetailScreen() {
         borderBottomWidth: 1, borderBottomColor: colors.border,
         backgroundColor: colors.headerBackground,
       }}>
-        <Pressable style={{ width: 40 }} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable style={{ width: 40 }} onPress={() => goBack(router)} accessibilityRole="button" accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={28} color={colors.primary} />
         </Pressable>
         <Text style={{ flex: 1, fontSize: 17, fontWeight: "700", color: colors.text, textAlign: "center" }} numberOfLines={1}>
