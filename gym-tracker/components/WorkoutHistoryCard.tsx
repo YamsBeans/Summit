@@ -38,7 +38,7 @@ type WorkoutHistoryCardProps = {
 
 function rebuildRecordsFor(exerciseIds: string[]) {
   db.getUser()
-    .then(({ data }) => data?.user?.id && db.rebuildStrengthRecords(data.user.id, exerciseIds))
+    .then(({ data }) => data?.user?.id && db.rebuildRecords(data.user.id, exerciseIds))
     .catch((e: unknown) => logError("WorkoutHistoryCard.rebuildRecords", e));
 }
 

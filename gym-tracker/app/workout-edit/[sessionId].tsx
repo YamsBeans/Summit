@@ -126,7 +126,7 @@ export default function WorkoutEditScreen() {
       try {
         await Promise.allSettled([...inFlight.current]);
         const { data } = await db.getUser();
-        if (data?.user?.id) await db.rebuildStrengthRecords(data.user.id, touched);
+        if (data?.user?.id) await db.rebuildRecords(data.user.id, touched);
       } catch (e) { logError("workoutEdit.rebuildRecords", e); }
     }, 300);
   }, []);

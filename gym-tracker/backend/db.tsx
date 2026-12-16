@@ -19,7 +19,7 @@ import {
   forgetSyncedLocalSessions,
 } from "./offlineQueue";
 import { buildExerciseIdMap, remapSetsForInsert } from "./syncMapping";
-import { bestOfRecords, strengthRecordDateFromHistory, strengthRecordFromHistory } from "@/utils/prDetection";
+import { bestOfRecords, rebuiltRecordWrites } from "@/utils/prDetection";
 import { matchRoutineExercises, matchRoutineSets } from "@/utils/routineMatch";
 import { fetchAllPages, fetchInChunks } from "./paging";
 import { groupInstances, instanceNotes } from "@/utils/previousInstances";
@@ -1617,26 +1617,23 @@ export const db = {
   },
 
   /**
-   * Recompute strength records for these exercises from history, allowing
+   * Recompute strength and cardio records for these exercises from history, allowing
    * them to go down. Call after a finished workout is edited or deleted.
    * Lowering a record needs an up-to-date server, so this does nothing when
    * offline or while changes are still waiting to upload (normal PR saves
    * only ever raise a record).
    */
-  rebuildStrengthRecords: async (userId: string, exerciseIds: string[]): Promise<void> => {
+  rebuildRecords: async (userId: string, exerciseIds: string[]): Promise<void> => {
     const ids = [...new Set(exerciseIds)].filter(Boolean);
 
     if (!isOnline) {
       // Local-only: the device store is the whole truth.
       for (const exerciseId of ids) {
         const { data: history } = await localDb.getExerciseHistory(exerciseId, userId);
-        const rebuilt = strengthRecordFromHistory((history ?? []) as any[]);
         const { data: records } = await localDb.getPersonalRecords(userId);
-        const current = (records ?? []).find((r: any) => r.exercise_id === exerciseId && (r.pr_type ?? "strength") === "strength");
-        if (!current && rebuilt.max_weight == null && rebuilt.max_volume == null) continue;
-        if (current && current.max_weight === rebuilt.max_weight && current.max_volume === rebuilt.max_volume) continue;
-        const achieved_at = strengthRecordDateFromHistory((history ?? []) as any[]);
-        await localDb.upsertPersonalRecord({ user_id: userId, exercise_id: exerciseId, pr_type: "strength", ...rebuilt, ...(achieved_at ? { achieved_at } : {}) });
+        for (const values of rebuiltRecordWrites(userId, exerciseId, (history ?? []) as any[], (records ?? []) as any[])) {
+          await localDb.upsertPersonalRecord(values);
+        }
       }
       return;
     }
@@ -1662,28 +1659,26 @@ export const db = {
       // security would hide this account's rows, and the empty reads would
       // count as done and drop its list of records to fix.
       if ((await sessionUser())?.id !== userId) return;
+      // Strength and cardio rows: a fixed run typo (50 km → 5 km) used to
+      // stay "Longest 50 km" for good, since only strength was rebuilt.
       const { data: records, error: recErr } = await supabase
-        .from("personal_records").select("*").eq("user_id", userId).eq("pr_type", "strength");
-      if (recErr) { logError("rebuildStrengthRecords.read", recErr); return; }
+        .from("personal_records").select("*").eq("user_id", userId);
+      if (recErr) { logError("rebuildRecords.read", recErr); return; }
       for (const exerciseId of wanted) {
         const { data: history, error } = await fetchExerciseHistory(exerciseId, userId);
-        if (error || !Array.isArray(history)) { logError("rebuildStrengthRecords.history", error); return; }
-        const rebuilt = strengthRecordFromHistory(history);
-        const current = (records ?? []).find((r: any) => r.exercise_id === exerciseId);
-        if (!current && rebuilt.max_weight == null && rebuilt.max_volume == null) continue;
-        if (current && current.max_weight === rebuilt.max_weight && current.max_volume === rebuilt.max_volume) continue;
-        const achieved_at = strengthRecordDateFromHistory(history);
-        const values = { user_id: userId, exercise_id: exerciseId, pr_type: "strength" as const, ...rebuilt, ...(achieved_at ? { achieved_at } : {}) };
-        const { error: upErr } = await supabase.from("personal_records")
-          .upsert(values, { onConflict: "user_id,exercise_id,pr_type" });
-        if (upErr) { logError("rebuildStrengthRecords.write", upErr); return; }
-        await patchCachedList(`personalRecords:${userId}`, (rows) => {
-          const i = rows.findIndex((r) => r.exercise_id === exerciseId && (r.pr_type ?? "strength") === "strength");
-          if (i < 0) return [...rows, values];
-          const next = [...rows];
-          next[i] = { ...next[i], ...rebuilt, ...(achieved_at ? { achieved_at } : {}) };
-          return next;
-        });
+        if (error || !Array.isArray(history)) { logError("rebuildRecords.history", error); return; }
+        for (const values of rebuiltRecordWrites(userId, exerciseId, history, (records ?? []) as any[])) {
+          const { error: upErr } = await supabase.from("personal_records")
+            .upsert(values, { onConflict: "user_id,exercise_id,pr_type" });
+          if (upErr) { logError("rebuildRecords.write", upErr); return; }
+          await patchCachedList(`personalRecords:${userId}`, (rows) => {
+            const i = rows.findIndex((r) => r.exercise_id === exerciseId && (r.pr_type ?? "strength") === values.pr_type);
+            if (i < 0) return [...rows, values];
+            const next = [...rows];
+            next[i] = { ...next[i], ...values };
+            return next;
+          });
+        }
       }
       done = true;
     });
@@ -1859,7 +1854,7 @@ export const db = {
         total.errors += r.errors;
       } while (syncAgain);
       // Records edited offline can be rebuilt now the server has everything.
-      await db.rebuildStrengthRecords(userId, []).catch((e: unknown) => logError("syncPendingSessions.rebuildRecords", e));
+      await db.rebuildRecords(userId, []).catch((e: unknown) => logError("syncPendingSessions.rebuildRecords", e));
       return total;
     })().finally(() => { syncInFlight = null; });
     return syncInFlight;
