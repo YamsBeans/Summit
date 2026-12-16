@@ -8,12 +8,14 @@ import { useEffect, useRef, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { db } from "@/backend/db";
+import { logError } from "@/utils/log";
 import { useTheme } from "@/theme/ThemeContext";
 import { useUnits, useDistanceUnit, UnitSystem } from "@/utils/units";
 import { useRestTimer } from "@/utils/useRestTimer";
 import { formatRest } from "@/utils/exerciseRest";
 import { cancelRestDoneNotification, NOTIFICATIONS_SUPPORTED, requestNotificationPermissions } from "@/utils/notifications";
 import { ModalShell, SettingItem, SettingSection } from "@/components/SettingsUI";
+import { deliverCsv, workoutHistoryCsv } from "@/utils/exportWorkouts";
 import { useConnectionMode } from "@/utils/useConnectionMode";
 import { useKeepAwakeSetting } from "@/utils/keepAwake";
 import { goBack } from "@/utils/nav";
@@ -405,7 +407,9 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const { colors, mode } = useTheme();
   const { unit } = useUnits();
+  const { distanceUnit } = useDistanceUnit();
   const { duration } = useRestTimer();
+  const [exporting, setExporting] = useState(false);
 
   const [keepAwake, setKeepAwake] = useKeepAwakeSetting();
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
@@ -456,6 +460,30 @@ export default function SettingsScreen() {
       { text: "Cancel", style: "cancel" },
       { text: "Sign Out", style: "destructive", onPress: async () => { await db.signOut(); } },
     ]);
+  };
+
+  // Export Data, like Strong/Hevy: every finished workout as a CSV, one row
+  // per set, in the units shown in the app.
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const uid = (await db.getUser())?.data?.user?.id;
+      if (!uid) { showAlert("Not signed in", "Sign in to export your workouts."); return; }
+      const { csv, rows, workouts } = await workoutHistoryCsv(uid, unit, distanceUnit);
+      if (rows === 0) {
+        showAlert("Nothing to export yet", workouts > 0
+          ? "Your finished workouts have no completed sets yet."
+          : "Finish a workout and it will be included in the export.");
+        return;
+      }
+      await deliverCsv(csv);
+    } catch (e: any) {
+      logError("settings.export", e);
+      showAlert("Export failed", e?.message ?? "Please try again.");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleContactUs = () => {
@@ -556,6 +584,15 @@ export default function SettingsScreen() {
         </SettingSection>
 
         {/* Guides */}
+        <SettingSection title="Data">
+          <SettingItem
+            icon="download-outline"
+            label="Export Workouts (CSV)"
+            onPress={handleExport}
+            value={exporting ? "Exporting…" : undefined}
+          />
+        </SettingSection>
+
         <SettingSection title="Guides">
           <SettingItem icon="rocket-outline" label="Getting Started Guide" onPress={() => setShowGettingStarted(true)} />
           <SettingItem icon="list-outline" label="Routine Help" onPress={() => setShowRoutineHelp(true)} />
