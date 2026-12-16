@@ -580,6 +580,22 @@ const rawLocalDb = {
     return { error: null };
   },
 
+  updateCustomExercise: async (
+    userId: string,
+    exerciseId: string,
+    updates: { name?: string; primary_muscle?: string | null; equipment?: string | null },
+  ) => {
+    const ex = localCustomExercises.find((e) => e.exercise_id === exerciseId && e.user_id === userId);
+    if (!ex) return { error: { message: "Exercise not found" } };
+    Object.assign(ex, updates);
+    if (updates.name) {
+      const name = updates.name;
+      for (const re of localRoutineExercises) if (re.exercise_id === exerciseId) re.exercise_name = name;
+      for (const se of localSessionExercises) if (se.exercise_id === exerciseId) se.exercise_name = name;
+    }
+    return { error: null };
+  },
+
   deleteCustomExercise: async (exerciseId: string) => {
     localCustomExercises = localCustomExercises.filter((e) => e.exercise_id !== exerciseId);
     return { error: null };

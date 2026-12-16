@@ -1716,6 +1716,37 @@ export const db = {
     return localDb.insertCustomExercise(exercise);
   },
 
+  // Edit a custom exercise. A new name is also written to the routines,
+  // past workouts and records that use it (they each keep a copy of the
+  // name), so the history and the picker agree. The type can't be changed:
+  // sets already logged as strength or cardio would no longer make sense.
+  updateCustomExercise: async (
+    userId: string,
+    exerciseId: string,
+    updates: { name?: string; primary_muscle?: string | null; equipment?: string | null },
+  ): Promise<{ error: any }> => {
+    const offline = offlineAccountWrite();
+    if (offline) return offline;
+    if (!shouldUseSupabase()) return localDb.updateCustomExercise(userId, exerciseId, updates);
+    const { error } = await supabase
+      .from("custom_exercises")
+      .update(updates)
+      .eq("exercise_id", exerciseId)
+      .eq("user_id", userId);
+    if (error) return { error };
+    if (updates.name) {
+      const name = updates.name;
+      const results = await Promise.all([
+        supabase.from("routine_exercises").update({ exercise_name: name }).eq("exercise_id", exerciseId),
+        supabase.from("session_exercises").update({ exercise_name: name }).eq("exercise_id", exerciseId),
+        supabase.from("personal_records").update({ exercise_name: name }).eq("exercise_id", exerciseId).eq("user_id", userId),
+      ]);
+      // The exercise itself is renamed; older copies of the name are cosmetic.
+      for (const r of results) if (r.error) logError("updateCustomExercise.rename", r.error);
+    }
+    return { error: null };
+  },
+
   deleteCustomExercise: async (exerciseId: string) => {
     const offline = offlineAccountWrite();
     if (offline) return offline;

@@ -1,5 +1,6 @@
 import { FlatList, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { showAlert } from "@/utils/alert";
 import { useConnectionMode } from "@/utils/useConnectionMode";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -91,9 +92,21 @@ export default function ExercisePicker({ visible, onSelect, onClose }: Props) {
   const [muscle, setMuscle] = useState<MuscleGroup | null>(null);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [recentKey, setRecentKey] = useState<string | null>(null);
+  // Editing one of your own exercises (pencil on a Custom row).
+  const [editing, setEditing] = useState<Exercise | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editMuscle, setEditMuscle] = useState("");
+  const [editEquip, setEditEquip] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const listRef = useRef<FlatList<Row>>(null);
+  // One pick per opening. The modal stays on screen while it slides away, and
+  // a second tap then added the exercise twice (or, after Replace, replaced
+  // and then added one).
+  const pickedRef = useRef(false);
 
   useEffect(() => {
     if (!visible) return;
+    pickedRef.current = false;
     db.getUser().then(async ({ data }) => {
       const userId = data?.user?.id;
       if (!userId) return;
@@ -182,10 +195,17 @@ export default function ExercisePicker({ visible, onSelect, onClose }: Props) {
     setActiveCategory('all');
     setShowCreateForm(false);
     setNewName(""); setNewMuscle(""); setNewEquip(""); setNewType('strength');
+    setEditing(null);
     onClose();
   };
 
   const handleSelect = (exercise: Exercise) => {
+    if (pickedRef.current) return;
+    pickedRef.current = true;
+    // Long enough to cover the slide-out; if the screen kept the picker open
+    // (its add was refused), the next tap works again.
+    setTimeout(() => { pickedRef.current = false; }, 800);
+    setEditing(null);
     const nextRecent = pushRecent(recentIds, exercise.id);
     setRecentIds(nextRecent);
     if (recentKey) AsyncStorage.setItem(recentKey, JSON.stringify(nextRecent)).catch(() => {});
@@ -241,6 +261,68 @@ export default function ExercisePicker({ visible, onSelect, onClose }: Props) {
       category: newType,
     });
   };
+
+  const startEdit = (ex: Exercise) => {
+    setShowCreateForm(false);
+    setEditing(ex);
+    setEditName(ex.name);
+    setEditMuscle(ex.primaryMuscles?.[0] ?? "");
+    setEditEquip(ex.equipment ?? "");
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  };
+
+  const saveEdit = async () => {
+    if (!editing || savingEdit) return;
+    const name = editName.trim();
+    if (!name) { showAlert("Name required", "Give the exercise a name."); return; }
+    const { data: userData } = await db.getUser();
+    const userId = userData?.user?.id;
+    if (!userId) { showAlert("Not signed in", "Sign in to edit custom exercises."); return; }
+    const updates = { name, primary_muscle: editMuscle.trim() || null, equipment: editEquip.trim() || null };
+    setSavingEdit(true);
+    try {
+      const { error } = await db.updateCustomExercise(userId, editing.id, updates);
+      if (error) { showAlert("Couldn't save exercise", error.message ?? "Please try again."); return; }
+      setCustomExercises((prev) => prev.map((c) => (c.id === editing.id
+        ? { ...c, name, primaryMuscles: updates.primary_muscle ? [updates.primary_muscle] : [], equipment: updates.equipment ?? undefined }
+        : c)));
+      setEditing(null);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const confirmDelete = () => {
+    if (!editing) return;
+    const ex = editing;
+    showAlert(
+      `Delete “${ex.name}”?`,
+      "It's removed from the exercise list. Workouts you've already logged with it stay in your history, and routines that use it keep it.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            setSavingEdit(true);
+            try {
+              const { error } = await db.deleteCustomExercise(ex.id);
+              if (error) { showAlert("Couldn't delete exercise", error.message ?? "Please try again."); return; }
+              setCustomExercises((prev) => prev.filter((c) => c.id !== ex.id));
+              const nextRecent = recentIds.filter((id) => id !== ex.id);
+              setRecentIds(nextRecent);
+              if (recentKey) AsyncStorage.setItem(recentKey, JSON.stringify(nextRecent)).catch(() => {});
+              setEditing(null);
+            } finally {
+              setSavingEdit(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const inputStyle = { borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: 10, fontSize: 15, backgroundColor: colors.inputBackground, color: colors.text };
 
   const CategoryBadge = ({ ex }: { ex: Exercise }) => {
     const type = getExerciseType(ex);
@@ -355,8 +437,76 @@ export default function ExercisePicker({ visible, onSelect, onClose }: Props) {
         </ScrollView>
 
         <FlatList
+          ref={listRef}
           data={rows}
           keyExtractor={(row) => row.key}
+          ListHeaderComponent={editing ? (
+            <View style={{ padding: 20, gap: 12, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <Text style={{ fontSize: 16, fontWeight: "700", color: colors.text }}>Edit Exercise</Text>
+                <Text style={{ fontSize: 12, color: colors.textTertiary, textTransform: "capitalize" }}>{getExerciseType(editing)}</Text>
+              </View>
+              {connection === "offline" && (
+                <Text style={{ fontSize: 13, color: colors.warning }}>
+                  You&apos;re offline. Editing an exercise needs a connection.
+                </Text>
+              )}
+              <TextInput
+                style={inputStyle}
+                placeholder="Exercise name *"
+                placeholderTextColor={colors.textTertiary}
+                value={editName}
+                onChangeText={setEditName}
+                accessibilityLabel="Exercise name"
+                maxLength={80}
+              />
+              <TextInput
+                style={inputStyle}
+                placeholder="Primary muscle (optional)"
+                placeholderTextColor={colors.textTertiary}
+                value={editMuscle}
+                onChangeText={setEditMuscle}
+                accessibilityLabel="Primary muscle"
+              />
+              <TextInput
+                style={inputStyle}
+                placeholder="Equipment (optional)"
+                placeholderTextColor={colors.textTertiary}
+                value={editEquip}
+                onChangeText={setEditEquip}
+                accessibilityLabel="Equipment"
+              />
+              <Text style={{ fontSize: 12, color: colors.textTertiary }}>
+                A new name also shows in your routines and past workouts.
+              </Text>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <Pressable
+                  style={{ flex: 1, paddingVertical: 12, borderRadius: 8, backgroundColor: colors.surfaceSecondary, alignItems: "center" }}
+                  onPress={() => setEditing(null)}
+                  accessibilityRole="button"
+                >
+                  <Text style={{ fontWeight: "600", color: colors.textSecondary }}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  style={{ flex: 2, paddingVertical: 12, borderRadius: 8, backgroundColor: colors.primary, alignItems: "center", opacity: savingEdit ? 0.6 : 1 }}
+                  onPress={saveEdit}
+                  disabled={savingEdit}
+                  accessibilityRole="button"
+                >
+                  <Text style={{ fontWeight: "700", color: "#fff" }}>{savingEdit ? "Saving…" : "Save"}</Text>
+                </Pressable>
+              </View>
+              <Pressable
+                onPress={confirmDelete}
+                disabled={savingEdit}
+                style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 8 }, pressed && { opacity: 0.6 }]}
+                accessibilityRole="button"
+              >
+                <Ionicons name="trash-outline" size={16} color={colors.danger} />
+                <Text style={{ color: colors.danger, fontWeight: "600", fontSize: 14 }}>Delete Exercise</Text>
+              </Pressable>
+            </View>
+          ) : null}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           initialNumToRender={20}
@@ -501,6 +651,17 @@ export default function ExercisePicker({ visible, onSelect, onClose }: Props) {
                   {exerciseSubtitle(ex)}
                 </Text>
               </View>
+              {ex.isCustom && (
+                <Pressable
+                  onPress={() => startEdit(ex)}
+                  hitSlop={8}
+                  style={({ pressed }) => [{ paddingHorizontal: 10, paddingVertical: 4, marginRight: 4 }, pressed && { opacity: 0.5 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit ${ex.name}`}
+                >
+                  <Ionicons name="create-outline" size={18} color={colors.textSecondary} />
+                </Pressable>
+              )}
               <Text style={{ color: colors.primary, fontWeight: "600", fontSize: 14 }}>+ Add</Text>
             </Pressable>
             );
