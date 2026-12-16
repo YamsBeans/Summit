@@ -238,3 +238,12 @@ describe("formatPaceIn", () => {
     expect(formatPaceIn(300, "mi")).toBe("8:03 /mi");
   });
 });
+
+describe("formatDurationShort under a minute", () => {
+  it("shows seconds instead of 0m", () => {
+    const { formatDurationShort } = jest.requireActual("../utils/cardioUtils");
+    expect(formatDurationShort(45)).toBe("45s");
+    expect(formatDurationShort(0)).toBe("0m");
+    expect(formatDurationShort(90)).toBe("1m");
+  });
+});

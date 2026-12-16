@@ -82,7 +82,9 @@ const CardioSetRow = memo(function CardioSetRow({
 
   const handleDurationChange = useCallback((text: string) => {
     // Strip anything that isn't a digit, cap at 6 digits
-    const digits = text.replace(/\D/g, "").slice(0, 6);
+    // Drop the zeros the display pads with ("0:05"), or backspacing to
+    // "0:00" put them back on every keystroke and the box never emptied.
+    const digits = text.replace(/\D/g, "").replace(/^0+/, "").slice(0, 6);
     setDigitBuffer(digits);
     reportDraft(distanceInput, digits);
   }, [distanceInput, reportDraft]);
@@ -161,7 +163,7 @@ const CardioSetRow = memo(function CardioSetRow({
           style={[
             rowStyles.badgeText,
             { color: colors.textTertiary },
-            isWarmup && { color: "#ffd60a" },
+            isWarmup && { color: colors.warning },
             isCompleted && { color: colors.success },
           ]}
         >

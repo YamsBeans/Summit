@@ -84,6 +84,8 @@ export function formatDurationShort(seconds: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   if (h > 0) return `${h}h ${m}m`;
+  // A 45 s set used to show as "0m".
+  if (m === 0 && s > 0) return `${s}s`;
   return `${m}m`;
 }
 

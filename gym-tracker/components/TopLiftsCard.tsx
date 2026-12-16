@@ -76,7 +76,7 @@ export default function TopLiftsCard({ entries }: { entries: LiftEntry[] }) {
               pressed && { opacity: 0.6 },
             ]}
             accessibilityRole="button"
-            accessibilityLabel={`${l.name}: estimated one rep max ${value} ${unitLabel}${delta != null ? `, ${delta >= 0 ? "up" : "down"} ${Math.abs(delta)} in 30 days` : ""}`}
+            accessibilityLabel={`${l.name}: estimated one rep max ${value} ${unitLabel}${delta == null ? "" : delta === 0 ? ", same as 30 days ago" : `, ${delta > 0 ? "up" : "down"} ${Math.abs(delta)} in 30 days`}`}
           >
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>{l.name}</Text>

@@ -1,4 +1,5 @@
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { useRef } from "react";
 import { showAlert } from "@/utils/alert";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as ImagePicker from "expo-image-picker";
@@ -14,7 +15,22 @@ type Props = {
 export default function ProgressPhotoModal({ visible, isUploading, onPhoto, onSkip }: Props) {
   const { colors } = useTheme();
 
-  const handleCamera = async () => {
+  // The picker throws on a device with no camera, or when it's already open
+  // (a double tap); that used to be an unhandled error with nothing shown.
+  const picking = useRef(false);
+  const guarded = (fn: () => Promise<void>) => async () => {
+    if (picking.current) return;
+    picking.current = true;
+    try {
+      await fn();
+    } catch (e: any) {
+      showAlert("Couldn't open photos", e?.message ?? "Please try again.");
+    } finally {
+      picking.current = false;
+    }
+  };
+
+  const handleCamera = guarded(async () => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== "granted") {
       showAlert("Permission needed", "Allow camera access to take a progress photo.");
@@ -28,9 +44,9 @@ export default function ProgressPhotoModal({ visible, isUploading, onPhoto, onSk
     if (!result.canceled && result.assets[0]) {
       onPhoto(result.assets[0].uri);
     }
-  };
+  });
 
-  const handleLibrary = async () => {
+  const handleLibrary = guarded(async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
       showAlert("Permission needed", "Allow photo library access to pick a progress photo.");
@@ -45,7 +61,7 @@ export default function ProgressPhotoModal({ visible, isUploading, onPhoto, onSk
     if (!result.canceled && result.assets[0]) {
       onPhoto(result.assets[0].uri);
     }
-  };
+  });
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={isUploading ? () => {} : onSkip}>

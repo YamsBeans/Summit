@@ -180,13 +180,15 @@ const WorkoutHistoryCard = memo(function WorkoutHistoryCard({
     try {
       const { data: userData } = await db.getUser();
       const userId = userData?.user?.id;
-      if (!userId) return;
+      if (!userId) { showAlert("Not signed in", "Sign in to repeat a workout."); return; }
       const res = await repeatWorkout(db, session_id, userId);
       if ("error" in res) {
         showAlert("Couldn't repeat workout", res.error);
         return;
       }
       router.push({ pathname: "/workout", params: { sessionId: String(res.sessionId) } });
+    } catch (e: any) {
+      showAlert("Couldn't repeat workout", e?.message ?? "Please try again.");
     } finally {
       setRepeating(false);
     }
@@ -203,7 +205,7 @@ const WorkoutHistoryCard = memo(function WorkoutHistoryCard({
     try {
       const { data: userData } = await db.getUser();
       const userId = userData?.user?.id;
-      if (!userId) return;
+      if (!userId) { showAlert("Not signed in", "Sign in to save routines."); return; }
       const res = await saveWorkoutAsRoutine(db, session_id, userId, routineName);
       setSaveOpen(false);
       const name = routineName.trim() || sessionName;
@@ -211,6 +213,8 @@ const WorkoutHistoryCard = memo(function WorkoutHistoryCard({
         if ("error" in res) showAlert("Couldn't save routine", res.error);
         else showAlert("Routine saved", `"${name}" is in your routines on the Workout tab.`);
       }, Platform.OS === "ios" ? 450 : 0);
+    } catch (e: any) {
+      showAlert("Couldn't save routine", e?.message ?? "Please try again.");
     } finally {
       setSavingRoutine(false);
     }
@@ -356,14 +360,24 @@ const WorkoutHistoryCard = memo(function WorkoutHistoryCard({
       ) : null}
 
       {photoSrc ? (
-        <Pressable onPress={() => setPhotoOpen(true)} style={styles.progressPhotoContainer}>
+        <Pressable
+          onPress={() => setPhotoOpen(true)}
+          style={styles.progressPhotoContainer}
+          accessibilityRole="button"
+          accessibilityLabel="View progress photo"
+        >
           <Image source={{ uri: photoSrc }} style={styles.progressPhoto} resizeMode="contain" />
         </Pressable>
       ) : null}
 
       {/* ── Photo lightbox ── */}
       <Modal visible={photoOpen} transparent animationType="fade" onRequestClose={() => setPhotoOpen(false)}>
-        <Pressable style={styles.lightboxOverlay} onPress={() => setPhotoOpen(false)}>
+        <Pressable
+          style={styles.lightboxOverlay}
+          onPress={() => setPhotoOpen(false)}
+          accessibilityRole="button"
+          accessibilityLabel="Close photo"
+        >
           <Image source={{ uri: photoSrc ?? undefined }} style={styles.lightboxImage} resizeMode="contain" />
         </Pressable>
       </Modal>

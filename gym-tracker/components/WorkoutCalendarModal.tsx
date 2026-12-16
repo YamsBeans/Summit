@@ -102,7 +102,7 @@ export default function WorkoutCalendarModal({ visible, onClose, sessions }: {
                       style={styles.cell}
                       onPress={() => setSelected(isSel ? null : day)}
                       accessibilityRole="button"
-                      accessibilityLabel={`${day}${has ? `, ${byDate.get(day)!.length} workout` : ""}`}
+                      accessibilityLabel={`${day}${has ? `, ${byDate.get(day)!.length} ${byDate.get(day)!.length === 1 ? "workout" : "workouts"}` : ""}`}
                     >
                       <View style={[
                         styles.dayCircle,
