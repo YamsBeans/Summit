@@ -24,12 +24,13 @@ describe("cardioRecordFromHistory", () => {
 
 describe("rebuiltRecordWrites", () => {
   it("lowers a cardio record after a 50 km typo is fixed to 5 km", () => {
-    const writes = rebuiltRecordWrites("u1", "run", [{ session_id: 1, sets: [run(5000, 1500, { pace_sec_per_km: 300 })] }], [
+    const writes = rebuiltRecordWrites("u1", "run", [{ session_id: 1, session_date: "2026-11-02", sets: [run(5000, 1500, { pace_sec_per_km: 300 })] }], [
       { exercise_id: "run", pr_type: "cardio", max_weight: null, max_volume: null, best_distance_meters: 50000, best_duration_seconds: 1500, best_pace_sec_per_km: 30 },
     ]);
     expect(writes).toEqual([{
       user_id: "u1", exercise_id: "run", pr_type: "cardio", max_weight: null, max_volume: null,
       best_distance_meters: 5000, best_duration_seconds: 1500, best_pace_sec_per_km: 300,
+      achieved_at: new Date("2026-11-02T12:00:00").toISOString(),
     }]);
   });
 
@@ -54,4 +55,15 @@ describe("rebuiltRecordWrites", () => {
     ]);
     expect(writes).toEqual([]);
   });
+});
+
+it("dates a rebuilt cardio record from the run that set the distance", () => {
+  const { cardioRecordDateFromHistory } = jest.requireActual("@/utils/prDetection");
+  expect(cardioRecordDateFromHistory([
+    { session_date: "2026-11-01", sets: [run(5000, 1500)] },
+    { session_date: "2026-11-08", sets: [run(8000, 2400)] },
+    { session_date: "2026-11-15", sets: [run(8000, 2300)] },
+  ])).toBe(new Date("2026-11-08T12:00:00").toISOString());
+  expect(cardioRecordDateFromHistory([{ session_date: "2026-11-01", sets: [run(null, 600)] }]))
+    .toBe(new Date("2026-11-01T12:00:00").toISOString());
 });

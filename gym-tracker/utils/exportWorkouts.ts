@@ -20,6 +20,8 @@ export async function workoutHistoryCsv(userId: string, unit: UnitSystem, distan
   };
 }
 
+export const NATIVE_SHARE_LIMIT = 400_000;
+
 /**
  * Hands the CSV to the user. On web it downloads as a .csv file (with a BOM
  * so Excel reads accents and "×" correctly). On iOS/Android it opens the
@@ -39,6 +41,11 @@ export async function deliverCsv(csv: string, fileName: string = exportFileName(
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
     return;
+  }
+  // The share sheet carries the text itself, and Android drops (or crashes
+  // on) payloads near 1 MB. Say so instead of failing silently.
+  if (csv.length > NATIVE_SHARE_LIMIT) {
+    throw new Error("Your history is too large to share from the phone. Open Summit in a web browser and export from Settings there to download the full file.");
   }
   await Share.share({ message: csv, title: fileName });
 }

@@ -1711,6 +1711,18 @@ export const db = {
     return localDb.insertCustomExercise(exercise);
   },
 
+  /**
+   * Whether exercise history read now has every finished workout in it.
+   * Offline, or with workouts/changes still waiting to upload, it can be a
+   * cached copy missing them (the stored records already include them).
+   */
+  historyIsCurrent: async (): Promise<boolean> => {
+    if (!isOnline) return true; // local-only: the device store is the truth
+    if (!shouldUseSupabase() || !networkStatus.isConnected) return false;
+    if (await hasPendingOps()) return false;
+    return (await getPendingQueue()).length === 0;
+  },
+
   // Edit a custom exercise. A new name is also written to the routines,
   // past workouts and records that use it (they each keep a copy of the
   // name), so the history and the picker agree. The type can't be changed:
@@ -1723,12 +1735,18 @@ export const db = {
     const offline = offlineAccountWrite();
     if (offline) return offline;
     if (!shouldUseSupabase()) return localDb.updateCustomExercise(userId, exerciseId, updates);
-    const { error } = await supabase
+    const { data: changed, error } = await supabase
       .from("custom_exercises")
       .update(updates)
       .eq("exercise_id", exerciseId)
-      .eq("user_id", userId);
+      .eq("user_id", userId)
+      .select("exercise_id");
     if (error) return { error };
+    // No row matched (deleted on another device): don't report it saved.
+    if (!changed || changed.length === 0) return { error: { message: "This exercise no longer exists. Close and reopen the list." } };
+    // Offline reads of the picker list come from this cached copy.
+    await patchCachedList(`customExercises:${userId}`, (rows) =>
+      rows.map((r) => (r.exercise_id === exerciseId ? { ...r, ...updates } : r)));
     if (updates.name) {
       const name = updates.name;
       const results = await Promise.all([
@@ -1746,7 +1764,12 @@ export const db = {
     const offline = offlineAccountWrite();
     if (offline) return offline;
     if (shouldUseSupabase()) {
-      return supabase.from("custom_exercises").delete().eq("exercise_id", exerciseId);
+      const res = await supabase.from("custom_exercises").delete().eq("exercise_id", exerciseId);
+      if (!res.error) {
+        const uid = (await sessionUser())?.id;
+        if (uid) await patchCachedList(`customExercises:${uid}`, (rows) => rows.filter((r) => r.exercise_id !== exerciseId));
+      }
+      return res;
     }
     return localDb.deleteCustomExercise(exerciseId);
   },

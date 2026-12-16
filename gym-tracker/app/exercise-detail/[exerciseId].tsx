@@ -71,6 +71,9 @@ export default function ExerciseDetailScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [pr, setPr] = useState<{ weight: number | null; volume: number | null }>({ weight: null, volume: null });
+  // False offline or with workouts waiting to upload: history may then be a
+  // cached copy without today's PR, which the stored record already has.
+  const [historyCurrent, setHistoryCurrent] = useState(true);
   const [metric, setMetric] = useState<ChartMetric>("weight");
   const [range, setRange] = useState<ChartRange>("All");
   // Long histories scroll sideways; open on the newest sessions (like
@@ -89,9 +92,10 @@ export default function ExerciseDetailScreen() {
         const userId = userData?.user?.id;
         if (!userId) { if (!cancelled) setLoadError("Sign in to see your history."); return; }
 
-        const [histRes, prRes] = await Promise.all([
+        const [histRes, prRes, current] = await Promise.all([
           db.getExerciseHistory(exerciseId, userId),
           db.getPersonalRecords(userId),
+          db.historyIsCurrent().catch(() => false),
         ]);
         if (cancelled) return;
         if (histRes.error) {
@@ -106,6 +110,7 @@ export default function ExerciseDetailScreen() {
         setHistory(points);
 
         const exercisePR = (prRes.data ?? []).find((r: any) => r.exercise_id === exerciseId && r.pr_type !== "cardio");
+        setHistoryCurrent(current);
         if (exercisePR) setPr({ weight: exercisePR.max_weight, volume: exercisePR.max_volume });
       } catch (e: any) {
         if (!cancelled) setLoadError(e?.message ?? "Couldn't load this exercise's history.");
@@ -120,7 +125,8 @@ export default function ExerciseDetailScreen() {
   // Best numbers from what the history actually shows. The PR table can lag
   // behind an edit (its rebuild waits while offline or uploading), and taking
   // the higher of the two kept a fixed 2250 lb typo on the tile while the
-  // history below said 225. The stored record is only a fallback.
+  // history below said 225. When history may be missing a workout that's
+  // still uploading, the stored record can be ahead, so take the higher.
   const bests = useMemo(() => {
     const allSets = history.flatMap((h) => h.sets);
     if (history.length === 0) {
@@ -128,12 +134,13 @@ export default function ExerciseDetailScreen() {
     }
     const histWeight = maxWeight(allSets);
     const histVolume = history.reduce((m, h) => Math.max(m, sessionVolume(h.sets)), 0);
+    const stored = historyCurrent ? { weight: 0, volume: 0 } : { weight: pr.weight ?? 0, volume: pr.volume ?? 0 };
     return {
-      weight: histWeight || null,
-      volume: histVolume || null,
+      weight: Math.max(histWeight, stored.weight) || null,
+      volume: Math.max(histVolume, stored.volume) || null,
       e1rm: bestOneRepMax(allSets),
     };
-  }, [history, pr]);
+  }, [history, pr, historyCurrent]);
 
   // Range chips are offered from the workout dates, so they don't come and
   // go when switching metric.

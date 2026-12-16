@@ -283,6 +283,28 @@ export function cardioRecordFromHistory(history: { sets: HistorySet[] }[]): {
   return { best_distance_meters: dist || null, best_duration_seconds: dur || null, best_pace_sec_per_km: pace };
 }
 
+/**
+ * When a rebuilt cardio record was set: the first workout that reached the
+ * longest distance (or, with no distances, the longest time), at local noon
+ * like the strength version. Without it a rebuilt run record was dated today
+ * (local mode) and jumped to the top of Records.
+ */
+export function cardioRecordDateFromHistory(history: { session_date?: string; sets: HistorySet[] }[]): string | null {
+  let best = 0;
+  let date: string | null = null;
+  const byDistance = history.some((e) => e.sets.some((s) => s.completed !== false && (s.distance_meters ?? 0) > 0));
+  for (const entry of history) {
+    for (const s of entry.sets) {
+      if (s.completed === false) continue;
+      const v = (byDistance ? s.distance_meters : s.duration_seconds) ?? 0;
+      if (v > best) { best = v; date = entry.session_date ?? null; }
+    }
+  }
+  if (!date) return null;
+  const d = new Date(`${date.slice(0, 10)}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 type StoredPR = StoredRecord & { exercise_id: string; pr_type?: string | null };
 
 export type RecordWrite = {
@@ -330,7 +352,8 @@ export function rebuiltRecordWrites(
     && same(cardio.best_duration_seconds, c.best_duration_seconds)
     && same(cardio.best_pace_sec_per_km, c.best_pace_sec_per_km);
   if (!(cardioEmpty && !cardio) && !cardioSame) {
-    writes.push({ user_id: userId, exercise_id: exerciseId, pr_type: "cardio", max_weight: null, max_volume: null, ...c });
+    const achieved_at = cardioRecordDateFromHistory(history);
+    writes.push({ user_id: userId, exercise_id: exerciseId, pr_type: "cardio", max_weight: null, max_volume: null, ...c, ...(achieved_at ? { achieved_at } : {}) });
   }
   return writes;
 }

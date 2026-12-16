@@ -365,7 +365,11 @@ export default function WorkoutEditScreen() {
   const shownWeightLbs = (st: EditSet) => {
     if (st.weight == null) return st.weight_lbs;
     const typed = parseDecimalInput(st.weight);
-    return typed == null ? null : toStorage(typed);
+    if (typed == null) return null;
+    // Unchanged display text (225 lb shown as 102.1 kg) keeps the stored
+    // value instead of drifting to 225.09 lb, as handleWeightBlur does.
+    if (typed === toDisplay(st.weight_lbs)) return st.weight_lbs;
+    return toStorage(typed);
   };
   const addSetGuard = useRef(0);
 
