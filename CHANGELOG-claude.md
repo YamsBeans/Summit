@@ -548,3 +548,83 @@ Build status: `tsc` is clean, `npm run lint` shows 0 errors and 0 warnings, `jes
 - Supersets.
 - Idempotent inserts (a client UUID column). Both need schema changes.
 - A time-range toggle (3M / 1Y / All) on the exercise chart.
+
+## 2026-12-09 (Wed) — backfilled on 12-16
+
+That run committed its work but didn't add a log entry. This is reconstructed from its commit messages.
+
+- **Logger cardio rows:** "5,2" is read as 5.2 km. A rounded distance (5000 m shown as 3.11 mi) is no longer re-saved as 5005 m. Ticking fills each blank box from last time.
+- **Logger reliability:** a failed load shows Try Again instead of editable empty lists. Re-reads after Add Set / Warm-up Sets keep ticks that are still saving. Warm-up Sets uses a weight still being typed. Rest Off stops the previous exercise's rest. Edit Workout's Add Set copies the last set instead of adding an empty set already marked done.
+- **Logger performance:** set rows are memoized, so the per-second rest timer no longer re-renders ~30 swipe wrappers.
+- **Exercise chart:** 3M / 6M / 1Y / All range chips, with the change over the range.
+- **Profile:**
+  - Cardio Summary is computed from the history already loaded, so it works offline.
+  - Activity chart has 3M / 6M / 1Y ranges and a per-week average.
+  - Fixes from a screen audit: filter chips, reload after Settings, routine editor quiet refresh, share fallbacks, Delete Account progress, screen-reader labels.
+
+## 2026-12-16 (Wed)
+
+Build status: `tsc` is clean, `npm run lint` shows 0 errors and 0 warnings, `jest` passes 462 tests in 60 suites (up from 437 in 56), and `expo export -p web` builds. I checked the changed screens in a headless browser at phone width (390), in light and dark, in local mode with about 10 weeks of seeded workouts.
+- A read-only subagent audited Edit Workout, the picker, Settings, exercise detail and the modals.
+- A second one audited the history, summary and set-row components.
+- Two more reviewed this run's diffs.
+- I fixed what they found, except where noted below.
+
+### New / UX
+- **Edit, rename or delete your custom exercises** (exercise picker → pencil on a Custom row).
+  - Edit the name, muscle and equipment, or delete the exercise.
+  - A rename also updates the routines, past workouts and records that keep a copy of the name.
+  - The type can't change, because logged sets depend on it.
+  - Delete keeps history and routines.
+  - Until now, custom exercises could be created but never fixed or removed.
+- **Export Workouts (CSV)** in Settings → Data (like Strong/Hevy).
+  - One row per done set, in the app's units, with notes, RPE and warm-up/working.
+  - On web it downloads `summit-workouts-YYYY-MM-DD.csv`.
+  - On iOS/Android it opens the share sheet with the CSV text, and refuses very large histories rather than failing.
+- **Home: "Last workout · Repeat" card** under Quick Start.
+  - It shows when the newest workout wasn't from a routine.
+  - Repeat starts the same exercises and sets, with last time's numbers in PREVIOUS.
+
+### Bugs fixed
+- **Avatar and progress-photo uploads were broken on web.** The browser saved the text "[object Object]" as the image. The upload now sends the real image file (`utils/uploadBody.ts`).
+- **Back and Done did nothing on web after a reload or shared link.** This affected Edit Workout's Done, exercise detail, Settings, Records, Account, the routine editor, Explore and the logger. `utils/nav.ts` `goBack()` now falls back to a parent screen.
+- **Editing a past run never fixed its records.** Only strength records were rebuilt, so "Longest 50 km" stayed after fixing a typo. `rebuildRecords` now rebuilds cardio records too, dated from the run that set them.
+- **Edit Workout:**
+  - Two quick Add Set taps saved the same set number.
+  - Add Set copied the old weight while a new one was still being typed, and drifted 225 lb to 225.09 in kg mode.
+  - A failed load showed a blank, editable workout; it now shows Try Again. Errors show under the header and can be dismissed.
+- **Exercise picker:** a double tap added the exercise twice, or replaced and then added.
+- **Exercise detail:**
+  - A failed load looked like "No history yet"; it now shows Try Again.
+  - Best Weight kept a fixed typo; it now follows the history, unless workouts are still waiting to upload.
+- **History PR trophy** now counts volume PRs, matching Workout Complete.
+- **Cardio:**
+  - The warm-up "W" was invisible in light mode.
+  - Time boxes couldn't be emptied with backspace (logger, routine editor, Edit Workout).
+  - Sets under a minute showed "0m".
+- **Smaller fixes:**
+  - Progress photo picker errors are no longer silent.
+  - Repeat and Save as Routine say why they failed.
+  - Workout Complete no longer shows "0 lbs" as a best set.
+  - Screen-reader labels added for the photo viewer, calendar plurals and Top Lifts "same".
+
+### Needs Yams's decision or check
+- **Native CSV export shares text, not a file.** A real `.csv` attachment on iOS/Android needs `expo-file-system` + `expo-sharing`, which are new native modules and need a dev-client rebuild. Want them added?
+- **Renaming a custom exercise rewrites the stored names** in `routine_exercises`, `session_exercises` and `personal_records.exercise_name`. That last column is per `supabaseSchema.md`; if it doesn't exist, the rename still works and only logs an error. Workouts still waiting to sync upload with the old name. An open logger keeps the old name until it's reopened.
+- **Please check photo upload on web against the real Supabase bucket.** I couldn't test it here, since there's no backend in this environment.
+- **Still open from earlier runs:**
+  - Outbox give-up window.
+  - Try swipe-to-delete on a real dev build.
+  - Routine editor "Cancel" vs "Back".
+  - RPE is whole numbers only.
+  - Should warm-ups count toward PRs?
+  - `completed = null` counts as done.
+  - `routines.routine_order` isn't in `supabaseSchema.md`.
+  - Offline routine edits are refused rather than queued.
+
+### Ideas for next run
+- **The history card trophy doesn't count cardio PRs yet.** Workout Complete does (distance, pace, duration).
+- **The Last workout card ignores workouts finished offline that haven't synced yet.** It could merge them from the pending queue.
+- **Workout Complete's cardio row sits under "BEST SET"** but shows the exercise's totals.
+- `workout-edit`: send every state change through `applyExercises` so the ref never lags.
+- Share image for Workout Complete, supersets and idempotent inserts (these need new deps or schema changes).
