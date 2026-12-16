@@ -67,6 +67,9 @@ export default function ExerciseDetailScreen() {
   const { toDisplay, label: unitLabel } = useUnits();
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [loading, setLoading] = useState(true);
+  // A failed read looked exactly like an exercise never done ("No history yet").
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [pr, setPr] = useState<{ weight: number | null; volume: number | null }>({ weight: null, volume: null });
   const [metric, setMetric] = useState<ChartMetric>("weight");
   const [range, setRange] = useState<ChartRange>("All");
@@ -79,16 +82,22 @@ export default function ExerciseDetailScreen() {
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      setLoading(true);
+      setLoadError(null);
       try {
         const { data: userData } = await db.getUser();
         const userId = userData?.user?.id;
-        if (!userId) return;
+        if (!userId) { if (!cancelled) setLoadError("Sign in to see your history."); return; }
 
         const [histRes, prRes] = await Promise.all([
           db.getExerciseHistory(exerciseId, userId),
           db.getPersonalRecords(userId),
         ]);
         if (cancelled) return;
+        if (histRes.error) {
+          setLoadError((histRes.error as any)?.message ?? "Couldn't load this exercise's history.");
+          return;
+        }
 
         // One entry per workout, even when the exercise was done twice in it.
         const points = mergeSameSession((histRes.data ?? []) as HistoryPoint[])
@@ -98,23 +107,30 @@ export default function ExerciseDetailScreen() {
 
         const exercisePR = (prRes.data ?? []).find((r: any) => r.exercise_id === exerciseId && r.pr_type !== "cardio");
         if (exercisePR) setPr({ weight: exercisePR.max_weight, volume: exercisePR.max_volume });
+      } catch (e: any) {
+        if (!cancelled) setLoadError(e?.message ?? "Couldn't load this exercise's history.");
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
     load();
     return () => { cancelled = true; };
-  }, [exerciseId]);
+  }, [exerciseId, reloadKey]);
 
-  // Best numbers, preferring what the history actually shows (the PR table
-  // can lag behind edits made to past workouts).
+  // Best numbers from what the history actually shows. The PR table can lag
+  // behind an edit (its rebuild waits while offline or uploading), and taking
+  // the higher of the two kept a fixed 2250 lb typo on the tile while the
+  // history below said 225. The stored record is only a fallback.
   const bests = useMemo(() => {
     const allSets = history.flatMap((h) => h.sets);
+    if (history.length === 0) {
+      return { weight: pr.weight || null, volume: pr.volume || null, e1rm: null };
+    }
     const histWeight = maxWeight(allSets);
     const histVolume = history.reduce((m, h) => Math.max(m, sessionVolume(h.sets)), 0);
     return {
-      weight: Math.max(histWeight, pr.weight ?? 0) || null,
-      volume: Math.max(histVolume, pr.volume ?? 0) || null,
+      weight: histWeight || null,
+      volume: histVolume || null,
       e1rm: bestOneRepMax(allSets),
     };
   }, [history, pr]);
@@ -184,6 +200,19 @@ export default function ExerciseDetailScreen() {
       {loading ? (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
           <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      ) : loadError ? (
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 8 }}>
+          <Ionicons name="cloud-offline-outline" size={40} color={colors.textTertiary} />
+          <Text style={{ color: colors.text, fontSize: 17, fontWeight: "700" }}>Couldn&apos;t load history</Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 14, textAlign: "center" }}>{loadError}</Text>
+          <Pressable
+            onPress={() => setReloadKey((k) => k + 1)}
+            style={({ pressed }) => [{ marginTop: 10, backgroundColor: colors.primary, paddingHorizontal: 22, paddingVertical: 11, borderRadius: 10 }, pressed && { opacity: 0.7 }]}
+            accessibilityRole="button"
+          >
+            <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>Try Again</Text>
+          </Pressable>
         </View>
       ) : (
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
