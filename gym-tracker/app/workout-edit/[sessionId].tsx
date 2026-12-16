@@ -30,6 +30,7 @@ import { logError } from "@/utils/log";
 import { useCommitOnUnmount } from "@/utils/useCommitOnUnmount";
 import { ActionSheet, SheetOption } from "@/components/ActionSheet";
 import { RpeOption } from "@/components/RpeOption";
+import { goBack } from "@/utils/nav";
 
 type EditSet = {
   session_set_id: number;
@@ -70,6 +71,8 @@ export default function WorkoutEditScreen() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The first load failed: show Try Again instead of a blank, editable workout.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [sessionName, setSessionName] = useState("");
   const [sessionNotes, setSessionNotes] = useState("");
@@ -148,13 +151,27 @@ export default function WorkoutEditScreen() {
 
   async function loadData() {
     setLoading(true);
+    setLoadFailed(false);
+    setError(null);
+    try {
+      await readWorkout();
+    } catch (e: any) {
+      logError("workoutEdit.load", e);
+      setError(e?.message ?? "Failed to load workout");
+      setLoadFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function readWorkout() {
     const [{ data: session, error: sErr }, { data: exData, error: exErr }] = await Promise.all([
       db.getWorkoutSession(sid),
       db.getSessionExercises(sid),
     ]);
     if (sErr || exErr) {
       setError((sErr ?? exErr)?.message ?? "Failed to load workout");
-      setLoading(false);
+      setLoadFailed(true);
       return;
     }
     setSessionName(session?.session_name ?? "");
@@ -168,7 +185,7 @@ export default function WorkoutEditScreen() {
     // Add Set then reused set number 1.
     if (setsErr) {
       setError((setsErr as any)?.message ?? "Failed to load sets");
-      setLoading(false);
+      setLoadFailed(true);
       return;
     }
 
@@ -202,7 +219,6 @@ export default function WorkoutEditScreen() {
 
     setExercises(enriched);
     loadedExerciseIds.current = enriched.map((e) => e.exercise_id);
-    setLoading(false);
   }
 
   async function handleDone() {
@@ -222,7 +238,7 @@ export default function WorkoutEditScreen() {
       setError((err as any).message ?? "Failed to save");
       return;
     }
-    router.back();
+    goBack(router, "/profile");
   }
 
   // ── Photo editing ────────────────────────────────────
@@ -338,18 +354,43 @@ export default function WorkoutEditScreen() {
   // sets, so a renumber can't race the next add.
   const currentSets = (exerciseId: number) =>
     exercisesRef.current.find((e) => e.session_exercise_id === exerciseId)?.sets ?? [];
+  // Apply a change to the ref straight away as well as to state. The next
+  // queued job starts in a microtask, before React re-renders, so reading a
+  // ref that only caught up on render let two quick Add Sets both save set 4.
+  const applyExercises = (fn: (prev: EditExercise[]) => EditExercise[]) => {
+    exercisesRef.current = fn(exercisesRef.current);
+    setExercises(fn);
+  };
+  // A weight still being typed (shown text) wins over the stored one.
+  const shownWeightLbs = (st: EditSet) => {
+    if (st.weight == null) return st.weight_lbs;
+    const typed = parseDecimalInput(st.weight);
+    return typed == null ? null : toStorage(typed);
+  };
+  const addSetGuard = useRef(0);
 
-  const handleAddSet = (exercise: EditExercise) => setJobs(exercise.session_exercise_id, async () => {
+  const handleAddSet = (exercise: EditExercise) => {
+    // Same 300 ms tap guard as the logger and routine editor.
+    const now = Date.now();
+    if (now - addSetGuard.current < 300) return;
+    addSetGuard.current = now;
+    // Add Set doesn't blur the box being typed in (keyboardShouldPersistTaps),
+    // so save it first; the copy below reads the typed text either way.
+    flushTypingRef.current();
+    return addSetJob(exercise);
+  };
+
+  const addSetJob = (exercise: EditExercise) => setJobs(exercise.session_exercise_id, async () => {
     const sets = currentSets(exercise.session_exercise_id);
     const nextSetNum = nextSetNumber(sets);
     // Copy the last working set's numbers, like the logger. An empty set used
     // to be added already ticked, so it counted in history and Sets totals.
     const src = [...sets].reverse().find((st) => !st.is_warmup && (
-      st.weight_lbs != null || st.reps !== "" || st.distance_meters != null || st.duration_seconds != null
+      shownWeightLbs(st) != null || st.reps !== "" || st.distance_meters != null || st.duration_seconds != null
     ));
     const copied = {
-      weight: src?.weight_lbs ?? null,
-      reps: src && src.reps !== "" ? Number(src.reps) : null,
+      weight: src ? shownWeightLbs(src) : null,
+      reps: src && src.reps !== "" ? parseIntInput(src.reps) : null,
       distance_meters: src?.distance_meters ?? null,
       duration_seconds: src?.duration_seconds ?? null,
     };
@@ -378,7 +419,7 @@ export default function WorkoutEditScreen() {
       duration_seconds: copied.duration_seconds,
       effort_level: null,
     };
-    setExercises((prev) =>
+    applyExercises((prev) =>
       prev.map((ex) =>
         ex.session_exercise_id === exercise.session_exercise_id
           ? { ...ex, sets: [...ex.sets, editSet] }
@@ -396,7 +437,7 @@ export default function WorkoutEditScreen() {
     const remaining = currentSets(exercise.session_exercise_id).filter((s) => s.session_set_id !== set.session_set_id);
     const changes = renumberChanges(remaining);
     const renumbered = new Map(changes.map((c) => [c.set.session_set_id, c.set_number]));
-    setExercises((prev) =>
+    applyExercises((prev) =>
       prev.map((ex) =>
         ex.session_exercise_id === exercise.session_exercise_id
           ? {
@@ -541,6 +582,28 @@ export default function WorkoutEditScreen() {
     );
   }
 
+  if (loadFailed) {
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background, padding: 24 }]}>
+        <Ionicons name="cloud-offline-outline" size={40} color={colors.textTertiary} />
+        <Text style={{ color: colors.text, fontSize: 17, fontWeight: "700", marginTop: 12 }}>Couldn&apos;t load this workout</Text>
+        {!!error && (
+          <Text style={{ color: colors.textSecondary, fontSize: 14, marginTop: 6, textAlign: "center" }}>{error}</Text>
+        )}
+        <Pressable
+          onPress={loadData}
+          style={({ pressed }) => [{ marginTop: 18, backgroundColor: colors.primary, paddingHorizontal: 22, paddingVertical: 11, borderRadius: 10 }, pressed && { opacity: 0.7 }]}
+          accessibilityRole="button"
+        >
+          <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>Try Again</Text>
+        </Pressable>
+        <Pressable onPress={() => goBack(router, "/profile")} style={{ marginTop: 14 }} accessibilityRole="button" hitSlop={8}>
+          <Text style={{ color: colors.primary, fontSize: 15, fontWeight: "600" }}>Back</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colors.background }}
@@ -549,7 +612,7 @@ export default function WorkoutEditScreen() {
       {/* Header */}
       <View style={[styles.header, { paddingTop: headerTop, borderBottomColor: colors.border, backgroundColor: colors.background }]}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => goBack(router, "/profile")}
           hitSlop={8}
           style={({ pressed }) => [pressed && { opacity: 0.5 }]}
         >
@@ -567,6 +630,21 @@ export default function WorkoutEditScreen() {
           </Text>
         </Pressable>
       </View>
+
+      {/* Errors sit under the header, not at the top of the list, so a failed
+          set save further down is seen. Tap to dismiss. */}
+      {error ? (
+        <Pressable
+          onPress={() => setError(null)}
+          style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: colors.dangerLight }}
+          accessibilityRole="button"
+          accessibilityLabel={`${error}. Dismiss`}
+        >
+          <Ionicons name="alert-circle" size={16} color={colors.danger} />
+          <Text style={{ flex: 1, color: colors.danger, fontSize: 13 }}>{error}</Text>
+          <Ionicons name="close" size={16} color={colors.danger} />
+        </Pressable>
+      ) : null}
 
       <ScrollView
         contentContainerStyle={{ paddingBottom: 100 }}
@@ -623,9 +701,6 @@ export default function WorkoutEditScreen() {
             </Pressable>
           )}
 
-          {error ? (
-            <Text style={{ color: colors.danger, fontSize: 13, marginTop: 4 }}>{error}</Text>
-          ) : null}
         </View>
 
         {/* Exercise list */}
