@@ -28,3 +28,21 @@ it("doesn't count matching a record", () => {
   );
   expect(counts).toEqual({ 1: 0, 2: 0 });
 });
+
+it("counts a volume PR at the same weight, like Workout Complete", () => {
+  const counts = prCountsBySession(
+    sessions.slice(1),
+    { 1: [ex(10, "bench")], 2: [ex(20, "bench")] },
+    { 10: [{ weight: 100, reps: 5, completed: true }], 20: [{ weight: 100, reps: 8, completed: true }] },
+  );
+  expect(counts).toEqual({ 1: 0, 2: 1 });
+});
+
+it("counts an exercise once when it beats both weight and volume", () => {
+  const counts = prCountsBySession(
+    sessions.slice(1),
+    { 1: [ex(10, "bench")], 2: [ex(20, "bench")] },
+    { 10: [{ weight: 100, reps: 5, completed: true }], 20: [{ weight: 120, reps: 8, completed: true }] },
+  );
+  expect(counts).toEqual({ 1: 0, 2: 1 });
+});

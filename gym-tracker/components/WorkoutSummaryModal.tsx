@@ -71,7 +71,8 @@ export default function WorkoutSummaryModal({ visible, workoutName, summary, dis
     if (!b) return "—";
     if (b.weight != null && b.weight > 0 && b.reps != null) return `${toDisplay(b.weight)} ${unitLabel} × ${b.reps}`;
     if (b.reps != null) return `${b.reps} reps`;
-    if (b.weight != null) return `${toDisplay(b.weight)} ${unitLabel}`;
+    // A ticked empty set (weight 0, no reps) showed "0 lbs" as the best set.
+    if (b.weight != null && b.weight > 0) return `${toDisplay(b.weight)} ${unitLabel}`;
     return "—";
   };
 
