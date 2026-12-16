@@ -10,12 +10,18 @@ type ActiveWorkoutCtx = {
   activeWorkout: ActiveWorkout;
   minimizeWorkout: (id: number, name: string, startTimestamp: number) => void;
   clearActiveWorkout: () => void;
+  /** Show the bar for this workout unless another one is already showing. */
+  restoreWorkout: (id: number, name: string, startTimestamp: number) => void;
+  /** Clear the bar only if it still points at this workout. */
+  clearActiveWorkoutIf: (id: number) => void;
 };
 
 const ActiveWorkoutContext = createContext<ActiveWorkoutCtx>({
   activeWorkout: null,
   minimizeWorkout: () => {},
   clearActiveWorkout: () => {},
+  restoreWorkout: () => {},
+  clearActiveWorkoutIf: () => {},
 });
 
 export function ActiveWorkoutProvider({ children }: { children: React.ReactNode }) {
@@ -29,8 +35,16 @@ export function ActiveWorkoutProvider({ children }: { children: React.ReactNode 
     setActiveWorkout(null);
   }, []);
 
+  const restoreWorkout = useCallback((id: number, name: string, startTimestamp: number) => {
+    setActiveWorkout((cur) => cur ?? { sessionId: id, sessionName: name, startTimestamp });
+  }, []);
+
+  const clearActiveWorkoutIf = useCallback((id: number) => {
+    setActiveWorkout((cur) => (cur?.sessionId === id ? null : cur));
+  }, []);
+
   return (
-    <ActiveWorkoutContext.Provider value={{ activeWorkout, minimizeWorkout, clearActiveWorkout }}>
+    <ActiveWorkoutContext.Provider value={{ activeWorkout, minimizeWorkout, clearActiveWorkout, restoreWorkout, clearActiveWorkoutIf }}>
       {children}
     </ActiveWorkoutContext.Provider>
   );

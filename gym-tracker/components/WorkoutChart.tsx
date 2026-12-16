@@ -4,46 +4,22 @@ import { BarChart } from "react-native-gifted-charts";
 import { useTheme } from "@/theme/ThemeContext";
 import { useUnits } from "@/utils/units";
 import { SessionWithMeta } from "./WorkoutHistoryList";
+import { sessionDurationMins } from "@/utils/duration";
+import { niceAxisMax } from "@/utils/chartScale";
+import { ACTIVITY_RANGES, activityBuckets, bucketKeyFor, rangeWords, showsLabel, type ActivityRange } from "@/utils/chartBuckets";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type Metric = "reps" | "volume" | "duration";
-type Range = "3M";
-
-const RANGE_WEEKS: Record<Range, number> = {
-  "3M": 13,
-};
 
 const Y_AXIS_LABEL_WIDTH = 38;
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function weekSunday(date: Date): Date {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - d.getDay());
-  return d;
-}
-
-function isoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function shortLabel(d: Date): string {
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
+// Axis labels are wider than a bar ("Sep 20"), so they're drawn this wide.
+const LABEL_WIDTH = 44;
 
 function durationMinutes(session: SessionWithMeta): number {
-  if (!session.end_time) return 0;
-  const toSec = (t: string) => {
-    const [h, m, s] = t.split(":").map(Number);
-    return h * 3600 + m * 60 + (s ?? 0);
-  };
-  return Math.max(0, (toSec(session.end_time) - toSec(session.start_time)) / 60);
+  return sessionDurationMins(session.session_date, session.start_time, session.end_time) ?? 0;
 }
+
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -55,57 +31,53 @@ export default function WorkoutChart({ sessions }: Props) {
   const { width: screenWidth } = useWindowDimensions();
 
   const [metric, setMetric] = useState<Metric>("reps");
-  const [range, setRange] = useState<Range>("3M");
+  const [range, setRange] = useState<ActivityRange>("3M");
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
   // Clear selection whenever metric or range changes
   useEffect(() => { setSelectedIndex(null); }, [metric, range]);
 
-  const numWeeks = RANGE_WEEKS[range];
+  const buckets = useMemo(() => activityBuckets(range), [range]);
+  const numBars = buckets.length;
 
   const chartBodyWidth = Math.max(100, screenWidth - 32 - 32 - Y_AXIS_LABEL_WIDTH);
-  const barSpacing = 4;
+  // 26 weekly bars need tighter gaps than 13 to stay readable.
+  const barSpacing = numBars > 13 ? 2 : 4;
+  // A label centred under the first or last bar sticks out past it by about
+  // half a label; leave that much room at both ends so it isn't clipped.
+  // (Solved for the bar width the gutter itself leaves room for.)
+  const roughBarWidth = (chartBodyWidth - numBars * barSpacing) / numBars;
+  const edgeGutter = Math.max(0, Math.ceil(LABEL_WIDTH / 2 - roughBarWidth / 2) + 2);
   const barWidth = Math.max(
     1,
-    Math.floor((chartBodyWidth - numWeeks * barSpacing) / numWeeks)
+    Math.floor((chartBodyWidth - 2 * edgeGutter - numBars * barSpacing) / numBars)
   );
+  // gifted-charts starts a label at the bar's left edge, so a label wider
+  // than its bar sat ~half a label to the right of it. Shift it back.
+  const labelShift = (barWidth - LABEL_WIDTH) / 2;
 
-  const { barData, periodTotal, weekLabels } = useMemo(() => {
-    const nowSunday = weekSunday(new Date());
-    const leftWeeks = Math.floor((numWeeks - 1) / 2);
-
-    const weeks: Date[] = [];
-    for (let i = -leftWeeks; i < numWeeks - leftWeeks; i++) {
-      const d = new Date(nowSunday);
-      d.setDate(d.getDate() + i * 7);
-      weeks.push(d);
-    }
-
-    const weekMap = new Map<string, number>();
+  const { barData, periodTotal } = useMemo(() => {
+    const totals = new Map<string, number>();
     for (const s of sessions) {
-      const d = new Date(s.session_date + "T12:00:00");
-      const key = isoDate(weekSunday(d));
       let val = 0;
       if (metric === "reps") val = s.totalReps;
       else if (metric === "volume") val = toDisplay(s.totalVolume) ?? s.totalVolume;
       else val = durationMinutes(s);
-      weekMap.set(key, (weekMap.get(key) ?? 0) + val);
+      const key = bucketKeyFor(s.session_date, range);
+      totals.set(key, (totals.get(key) ?? 0) + val);
     }
 
-    const labelEvery = 2;
-
-    // Full human-readable label for every week (used in header when bar is selected)
-    const weekLabels: string[] = [];
-
     let total = 0;
-    const barData = weeks.map((weekDate, i) => {
-      const key = isoDate(weekDate);
-      const value = Math.round(weekMap.get(key) ?? 0);
+    const barData = buckets.map((b, i) => {
+      const value = Math.round(totals.get(b.key) ?? 0);
       total += value;
-      weekLabels.push(shortLabel(weekDate));
       return {
         value,
-        label: i % labelEvery === 0 ? shortLabel(weekDate) : "",
+        // Count back from the newest bar, so it's always labelled.
+        label: showsLabel(range, i, buckets.length) ? b.label : "",
+        // Labels default to the bar's width, which truncated them to "Au…".
+        labelWidth: LABEL_WIDTH,
+        labelTextStyle: { color: colors.textSecondary, fontSize: 9, transform: [{ translateX: labelShift }] },
         // frontColor updated after selectedIndex is known — patched below
         frontColor: value > 0 ? colors.primary : colors.surfaceSecondary,
         onPress: () => {
@@ -114,8 +86,8 @@ export default function WorkoutChart({ sessions }: Props) {
       };
     });
 
-    return { barData, periodTotal: total, weekLabels };
-  }, [sessions, metric, range, numWeeks, colors, toDisplay]);
+    return { barData, periodTotal: total };
+  }, [sessions, metric, range, buckets, colors, toDisplay, labelShift]);
 
   // Apply selection-aware colors without rerunning the full memo
   const coloredBarData = barData.map((item, i) => {
@@ -130,7 +102,7 @@ export default function WorkoutChart({ sessions }: Props) {
     return { ...item, frontColor };
   });
 
-  const maxValue = Math.max(...barData.map((d) => d.value), 1);
+  const maxValue = niceAxisMax(Math.max(...barData.map((d) => d.value), 0));
 
   const metricLabels: Record<Metric, string> = {
     reps: "Reps",
@@ -147,16 +119,19 @@ export default function WorkoutChart({ sessions }: Props) {
       ? displayValue.toLocaleString(undefined, { maximumFractionDigits: 0 })
       : displayValue.toLocaleString();
 
+  // "last 6 months · avg 3,200 / week", over every bar in the range.
+  const per = range === "1Y" ? "month" : "week";
+  const avg = numBars > 0 ? Math.round(periodTotal / numBars) : 0;
   const displayLabel =
     selectedIndex !== null
-      ? `week of ${weekLabels[selectedIndex]}`
-      : "this period";
+      ? buckets[selectedIndex]?.title ?? ""
+      : `${rangeWords(range)}${avg > 0 ? ` · avg ${avg.toLocaleString()} / ${per}` : ""}`;
 
   return (
     <View style={[styles.card, { backgroundColor: colors.surface }]}>
       {/* ── Header: summary + range pills ── */}
       <View style={styles.headerRow}>
-        <View>
+        <View style={{ flex: 1, paddingRight: 8 }}>
           <Text style={[styles.totalValue, { color: colors.text }]}>
             {displayValueStr}{" "}
             <Text style={[styles.totalUnit, { color: colors.textSecondary }]}>
@@ -169,11 +144,15 @@ export default function WorkoutChart({ sessions }: Props) {
         </View>
 
         <View style={[styles.rangePills, { backgroundColor: colors.surfaceSecondary }]}>
-          {(["3M"] as Range[]).map((r) => (
+          {ACTIVITY_RANGES.map((r) => (
             <Pressable
               key={r}
               onPress={() => setRange(r)}
               style={[styles.rangePill, range === r && { backgroundColor: colors.primary }]}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={rangeWords(r)}
+              accessibilityState={{ selected: range === r }}
             >
               <Text
                 style={[
@@ -194,7 +173,8 @@ export default function WorkoutChart({ sessions }: Props) {
         width={chartBodyWidth}
         barWidth={barWidth}
         spacing={barSpacing}
-        initialSpacing={0}
+        initialSpacing={edgeGutter}
+        endSpacing={edgeGutter}
         roundedTop
         maxValue={maxValue}
         noOfSections={4}
@@ -214,6 +194,8 @@ export default function WorkoutChart({ sessions }: Props) {
           <Pressable
             key={m}
             onPress={() => setMetric(m)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: metric === m }}
             style={[
               styles.metricPill,
               { borderColor: colors.border },
